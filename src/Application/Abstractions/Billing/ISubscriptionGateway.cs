@@ -27,6 +27,12 @@ public interface ISubscriptionGateway
     Task ChangePlanAsync(string stripeSubscriptionId, string newPriceId, string planCode,
         CancellationToken ct = default);
 
+    /// <summary>saas-v2 F4.3: undoes a cancel-at-period-end request. Idempotent.</summary>
+    Task ResumeSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default);
+
+    /// <summary>saas-v2 F4.3: applies a provider coupon (the retention offer) to the subscription.</summary>
+    Task ApplyCouponAsync(string stripeSubscriptionId, string couponId, CancellationToken ct = default);
+
     /// <summary>Probes Stripe for the current subscription status (used only as a reconciliation
     /// safety net; the source of truth is the local aggregate).</summary>
     Task<SubscriptionStatus> GetStatusAsync(string stripeSubscriptionId,

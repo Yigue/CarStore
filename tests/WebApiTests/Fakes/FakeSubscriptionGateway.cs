@@ -30,6 +30,16 @@ public sealed class FakeSubscriptionGateway : ISubscriptionGateway
         return Task.FromResult(SubscriptionStatus.Active);
     }
 
+    public Task ResumeSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    public Task ApplyCouponAsync(string stripeSubscriptionId, string couponId, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
+    }
+
     public Task CancelSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default)
     {
         return Task.CompletedTask;

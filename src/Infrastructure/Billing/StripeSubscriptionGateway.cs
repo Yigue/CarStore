@@ -158,6 +158,23 @@ public sealed class StripeSubscriptionGateway : ISubscriptionGateway
         await subscriptionService.UpdateAsync(stripeSubscriptionId, options, cancellationToken: ct);
     }
 
+    public async Task ResumeSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default)
+    {
+        var subscriptionService = new SubscriptionService(_stripeClient);
+        await subscriptionService.UpdateAsync(stripeSubscriptionId,
+            new SubscriptionUpdateOptions { CancelAtPeriodEnd = false }, cancellationToken: ct);
+    }
+
+    public async Task ApplyCouponAsync(string stripeSubscriptionId, string couponId, CancellationToken ct = default)
+    {
+        var subscriptionService = new SubscriptionService(_stripeClient);
+        await subscriptionService.UpdateAsync(stripeSubscriptionId, new SubscriptionUpdateOptions
+        {
+            Discounts = new List<SubscriptionDiscountOptions> { new() { Coupon = couponId } },
+            CancelAtPeriodEnd = false
+        }, cancellationToken: ct);
+    }
+
     public async Task CancelSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default)
     {
         var subscriptionService = new SubscriptionService(_stripeClient);

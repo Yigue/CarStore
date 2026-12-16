@@ -18,7 +18,7 @@ public class StripeSubscriptionGatewayInterfaceContractTests
         var type = typeof(ISubscriptionGateway);
         var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance);
 
-        methods.Should().HaveCount(9);
+        methods.Should().HaveCount(11);
 
         // Method 1 (spr PR 1.1, ADR B1): CreateCheckoutSessionAsync — grew planCode + CheckoutReturn.
         var m1 = methods.SingleOrDefault(m => m.Name == "CreateCheckoutSessionAsync");
@@ -108,5 +108,9 @@ public class StripeSubscriptionGatewayInterfaceContractTests
         p9[1].ParameterType.Should().Be<string>(); // newPriceId
         p9[2].ParameterType.Should().Be<string>(); // planCode
         p9[3].ParameterType.Should().Be<CancellationToken>();
+
+        // Methods 10-11 (saas-v2 F4.3): undo a scheduled cancellation, apply the retention coupon.
+        methods.Should().ContainSingle(m => m.Name == "ResumeSubscriptionAsync");
+        methods.Should().ContainSingle(m => m.Name == "ApplyCouponAsync");
     }
 }
