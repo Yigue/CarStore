@@ -19,7 +19,8 @@ internal sealed class GetInsights : IEndpoint
 
             return result.Match(Results.Ok, CustomResults.Problem);
         })
-        .RequireAuthorization()
+        // Revenue, margin and rankings: same permission as the financial reports.
+        .HasPermission("financial:read")
         .WithTags(Tags.Dashboard)
         .WithName("GetDashboardInsights")
         .Produces<DashboardInsightsDto>(StatusCodes.Status200OK)
