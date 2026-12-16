@@ -169,6 +169,7 @@ public static class DependencyInjection
 
         // Pure translation (no I/O): needed even when billing is disabled so queued events can still be applied.
         services.AddSingleton<IBillingEventTranslator, StripeBillingEventTranslator>();
+        services.AddSingleton<IRetentionOfferProvider, ConfigurationRetentionOfferProvider>();
 
         services.AddScoped<ISubscriptionStatusCache, RedisSubscriptionStatusCache>();
         // Short-TTL (30s) cache over the lifecycle read: the guard hits it on every authenticated request.

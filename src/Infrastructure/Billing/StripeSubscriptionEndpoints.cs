@@ -1,5 +1,7 @@
 using Application.Abstractions.Billing;
+using Application.Billing.Commands.CancelSubscription;
 using Application.Billing.Commands.ChangeSubscriptionPlan;
+using Domain.Billing;
 using Application.Billing.Commands.CreateCheckoutSession;
 using SharedKernel;
 using System.Collections.Generic;
@@ -91,21 +93,62 @@ public static class StripeSubscriptionEndpoints
                 });
             }
 
-            int status = result.Error.Type switch
-            {
-                ErrorType.Validation => StatusCodes.Status400BadRequest,
-                ErrorType.Conflict => StatusCodes.Status409Conflict,
-                ErrorType.Forbidden => StatusCodes.Status403Forbidden,
-                ErrorType.NotFound => StatusCodes.Status404NotFound,
-                _ => StatusCodes.Status400BadRequest
-            };
-            return Results.Problem(title: result.Error.Code, detail: result.Error.Description, statusCode: status);
+            return ProblemFor(result.Error);
         })
         .WithName("ChangeSubscriptionPlan")
         .WithTags("Billing")
         .RequireAuthorization("CanManageSettings")
         .Produces(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // saas-v2 F4.3: cancellation with a mandatory reason, optional retention offer, and undo.
+        builder.MapGet("subscriptions/cancellation", async (ISender sender, CancellationToken cancellationToken) =>
+        {
+            var result = await sender.Send(new GetCancellationStateQuery(), cancellationToken);
+            return Results.Ok(new
+            {
+                retentionOffer = result.Value.RetentionOffer,
+                cancellationScheduledFor = result.Value.CancellationScheduledForUtc
+            });
+        })
+        .WithName("GetSubscriptionCancellationState")
+        .WithTags("Billing")
+        .RequireAuthorization("CanManageSettings");
+
+        builder.MapPost("subscriptions/cancel", async (
+            CancelSubscriptionRequest request,
+            ISender sender,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Enum.TryParse<CancellationReason>(request.Reason, ignoreCase: true, out var reason) ||
+                !Enum.IsDefined(reason))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["reason"] = ["Elegí un motivo de baja."]
+                });
+            }
+
+            var result = await sender.Send(
+                new CancelSubscriptionCommand(reason, request.Comment, request.AcceptRetentionOffer), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(new { outcome = result.Value.Outcome.ToString(), effectiveAt = result.Value.EffectiveAtUtc })
+                : ProblemFor(result.Error);
+        })
+        .WithName("CancelSubscription")
+        .WithTags("Billing")
+        .RequireAuthorization("CanManageSettings")
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        builder.MapPost("subscriptions/resume", async (ISender sender, CancellationToken cancellationToken) =>
+        {
+            var result = await sender.Send(new ResumeSubscriptionCommand(), cancellationToken);
+            return result.IsSuccess ? Results.NoContent() : ProblemFor(result.Error);
+        })
+        .WithName("ResumeSubscription")
+        .WithTags("Billing")
+        .RequireAuthorization("CanManageSettings")
         .ProducesProblem(StatusCodes.Status409Conflict);
 
         builder.MapGet("subscriptions/status", async (
@@ -139,12 +182,28 @@ public static class StripeSubscriptionEndpoints
 
         return builder;
     }
+
+    private static IResult ProblemFor(Error error)
+    {
+        int status = error.Type switch
+        {
+            ErrorType.Validation => StatusCodes.Status400BadRequest,
+            ErrorType.Conflict => StatusCodes.Status409Conflict,
+            ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+            ErrorType.NotFound => StatusCodes.Status404NotFound,
+            _ => StatusCodes.Status400BadRequest
+        };
+        return Results.Problem(title: error.Code, detail: error.Description, statusCode: status);
+    }
 }
 
 public sealed record CreateCheckoutSessionRequest(string Email);
 
 /// <summary>saas-v2 F1: optional checkout body. <c>billingInterval</c> is <c>"monthly"</c> (default) or <c>"annual"</c>.</summary>
 public sealed record CheckoutPlanRequest(string? PlanCode, string? BillingInterval);
+
+/// <summary>saas-v2 F4.3: body of <c>POST subscriptions/cancel</c>. <c>reason</c> is a <see cref="CancellationReason"/> name.</summary>
+public sealed record CancelSubscriptionRequest(string? Reason, string? Comment, bool AcceptRetentionOffer = false);
 
 /// <summary>saas-v2 F1: body of <c>POST subscriptions/change-plan</c>.</summary>
 public sealed record ChangePlanRequest(string? PlanCode, string? BillingInterval);
