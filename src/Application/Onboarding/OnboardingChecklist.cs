@@ -59,8 +59,9 @@ internal sealed class GetOnboardingChecklistQueryHandler(
         if (settings is null)
             return Result.Failure<OnboardingChecklistResponse>(DealerSettingsErrors.NotFound);
 
-        bool carWithPhotos = await context.CarImages
-            .AnyAsync(i => i.DealerId == dealerId || i.Car.DealerId == dealerId, cancellationToken);
+        // Through Cars (not CarImages): EF cannot translate the image's own DealerId alongside the Car query filter.
+        bool carWithPhotos = await context.Cars
+            .AnyAsync(c => c.DealerId == dealerId && c.Images.Any(), cancellationToken);
 
         bool invited = await context.Users.CountAsync(u => u.DealerId == dealerId, cancellationToken) > 1
             || await context.UserActionTokens.AnyAsync(
