@@ -138,6 +138,28 @@ public class LoginUserCommandHandlerMultiDealerTests
     }
 
     // ---------------------------------------------------------------------
+    // users/me/dealers (dealer switcher)
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetMyDealers_ListsHomeAndGrantedDealers_AndMarksTheCurrentOne()
+    {
+        (Guid dealerA, _, User user, Guid dealerB, _) = await SeedMultiDealerUserAsync();
+        var userContext = new Mock<IUserContext>();
+        userContext.SetupGet(u => u.UserId).Returns(user.Id);
+        var tenant = new Mock<ICurrentTenantService>();
+        tenant.SetupGet(t => t.HasTenant).Returns(true);
+        tenant.SetupGet(t => t.DealerId).Returns(dealerB);
+
+        Result<MyDealersResponse> result = await new GetMyDealersQueryHandler(_context, userContext.Object, tenant.Object)
+            .Handle(new GetMyDealersQuery(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.CurrentDealerId.Should().Be(dealerB);
+        result.Value.Dealers.Select(d => d.DealerId).Should().BeEquivalentTo(new[] { dealerA, dealerB });
+    }
+
+    // ---------------------------------------------------------------------
     // auth/select-dealer
     // ---------------------------------------------------------------------
 

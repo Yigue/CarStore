@@ -27,6 +27,7 @@ internal sealed class GetUserByIdQueryHandler(
                 RoleId = u.RoleId,
                 IsActive = u.IsActive,
                 CreatedAt = u.CreatedAt,
+                EmailVerified = u.EmailVerifiedAtUtc != null,
             })
             .SingleOrDefaultAsync(cancellationToken);
 

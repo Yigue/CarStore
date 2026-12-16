@@ -20,5 +20,8 @@ public sealed record UserResponse
 
     public DateTime CreatedAt { get; init; }
 
+    /// <summary>sfc A4.1: lets the panel nudge an unverified account to confirm its email.</summary>
+    public bool EmailVerified { get; init; }
+
     public IEnumerable<string> Permissions { get; init; } = [];
 }
