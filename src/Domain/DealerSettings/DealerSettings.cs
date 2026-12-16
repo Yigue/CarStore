@@ -226,6 +226,28 @@ public sealed class DealerSettings : Entity
     /// <summary>sfc B6.2 / RN-041: days without activity before an open lead gets a follow-up reminder; 0 turns it off.</summary>
     public int FollowUpCadenceDays { get; private set; } = DefaultFollowUpCadenceDays;
 
+    /// <summary>saas-v2 F4.1: first time an admin opened the public site from the onboarding checklist.</summary>
+    public DateTime? OnboardingPublicSiteVisitedAtUtc { get; private set; }
+
+    /// <summary>saas-v2 F4.1: the dealer hid the onboarding checklist. Data-derived steps keep being computed.</summary>
+    public DateTime? OnboardingDismissedAtUtc { get; private set; }
+
+    public void MarkOnboardingPublicSiteVisited(DateTime nowUtc)
+    {
+        if (OnboardingPublicSiteVisitedAtUtc is not null)
+            return;
+        OnboardingPublicSiteVisitedAtUtc = nowUtc;
+        UpdatedAt = nowUtc;
+    }
+
+    public void DismissOnboarding(DateTime nowUtc)
+    {
+        if (OnboardingDismissedAtUtc is not null)
+            return;
+        OnboardingDismissedAtUtc = nowUtc;
+        UpdatedAt = nowUtc;
+    }
+
     public const int DefaultFollowUpCadenceDays = 3;
     public const int MaxFollowUpCadenceDays = 30;
 
