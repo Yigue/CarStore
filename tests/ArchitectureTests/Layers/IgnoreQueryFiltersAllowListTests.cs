@@ -33,6 +33,8 @@ public class IgnoreQueryFiltersAllowListTests
         "Users/ChangePassword/",
         // sfc A4.1: anonymous email verification; the token (looked up by SHA-256) identifies the user.
         "Users/Verification/",
+        // saas-v2 F5.1: 2FA loads the caller (or the challenge subject) by id, like Login.
+        "Users/TwoFactor/",
         // sfc A4.2: inviting checks for a VERIFIED email anywhere on the platform (409), not just this dealer.
         "Users/Invitations/",
         // sfc B6.3 / RN-043: a pending-dealer-selection token carries no dealer_id claim yet, and

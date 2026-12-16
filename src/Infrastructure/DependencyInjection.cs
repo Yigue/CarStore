@@ -499,6 +499,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Abstractions.Auditing.IAuditContext, Auditing.AuditContext>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenProvider, TokenProvider>();
+        services.AddSingleton<ITwoFactorChallengeTokens, TwoFactorChallengeTokens>();
+        services.AddSingleton<ITwoFactorSecretProtector, DataProtectionTwoFactorSecretProtector>();
 
         return services;
     }

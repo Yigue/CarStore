@@ -13,7 +13,8 @@ namespace Application.Users.Login;
 internal sealed class LoginUserCommandHandler(
     IApplicationDbContext context,
     IPasswordHasher passwordHasher,
-    ITokenProvider tokenProvider) : ICommandHandler<LoginUserCommand, LoginResult>
+    ITokenProvider tokenProvider,
+    ITwoFactorChallengeTokens? twoFactorChallenges = null) : ICommandHandler<LoginUserCommand, LoginResult>
 {
     public async Task<Result<LoginResult>> Handle(LoginUserCommand command, CancellationToken cancellationToken)
     {
@@ -38,6 +39,34 @@ internal sealed class LoginUserCommandHandler(
             return Result.Failure<LoginResult>(UserErrors.InvalidCredentials);
         }
 
+        // saas-v2 F5.1: with 2FA on, the password alone never yields a session — only a challenge token
+        // redeemable at POST auth/login/2fa. Fails closed if the challenge service is missing.
+        if (user.IsTwoFactorEnabled)
+        {
+            if (twoFactorChallenges is null)
+            {
+                return Result.Failure<LoginResult>(UserErrors.InvalidCredentials);
+            }
+
+            return LoginResult.RequiresTwoFactor(twoFactorChallenges.Create(user.Id));
+        }
+
+        return await LoginCompletion.CompleteAsync(context, tokenProvider, user, cancellationToken);
+    }
+}
+
+/// <summary>
+/// What happens once the caller is fully authenticated (password, plus the second factor when on):
+/// one dealer → session token; several → pending token + dealer list (sfc B6.3 / RN-043).
+/// </summary>
+internal static class LoginCompletion
+{
+    public static async Task<Result<LoginResult>> CompleteAsync(
+        IApplicationDbContext context,
+        ITokenProvider tokenProvider,
+        User user,
+        CancellationToken cancellationToken)
+    {
         // sfc B6.3 / RN-043: home dealer + every extra UserDealerMembership grant.
         Dictionary<Guid, Guid> memberships =
             await DealerAccessResolver.GetEffectiveMembershipsAsync(context, user, cancellationToken);
