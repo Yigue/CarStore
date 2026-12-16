@@ -25,9 +25,16 @@ public sealed class RequireFeatureFilter(string feature) : IEndpointFilter
         var dbContext = services.GetRequiredService<IApplicationDbContext>();
         var planCatalog = services.GetRequiredService<IPlanCatalog>();
 
+        // saas-v2 F1: gating only applies once plans declare features. A deployment still on the legacy
+        // single plan (no Features anywhere) keeps every route open instead of locking everyone out.
+        if (!planCatalog.FeatureGatingEnabled)
+        {
+            return await next(context);
+        }
+
         DealerSubscription? subscription = await dbContext.DealerSubscriptions
             .FirstOrDefaultAsync(s => s.DealerId == tenantService.DealerId, ct);
-        string planCode = subscription?.PlanCode ?? DealerSubscription.DefaultPlanCode;
+        string planCode = subscription?.PlanCode ?? planCatalog.DefaultPlanCode;
 
         IReadOnlyList<string> features = await planCatalog.GetFeaturesAsync(planCode, ct);
         bool included = features.Any(f => string.Equals(f, feature, StringComparison.OrdinalIgnoreCase));

@@ -10,4 +10,10 @@ public sealed record SubscriptionDto(
     DateTime? TrialEndsAt,
     DateTime CurrentPeriodEnd,
     string ReactivationUrl,
-    string PlanName);
+    string PlanName,
+    /// <summary>saas-v2 F1: current plan code (e.g. <c>basico</c>).</summary>
+    string? PlanCode = null,
+    /// <summary>saas-v2 F1: <c>monthly</c> or <c>annual</c>.</summary>
+    string? BillingInterval = null,
+    /// <summary>saas-v2 F1: true once a provider subscription exists, i.e. the plan can be changed in place.</summary>
+    bool CanChangePlan = false);

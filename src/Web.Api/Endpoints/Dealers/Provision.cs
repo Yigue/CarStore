@@ -1,3 +1,4 @@
+using Application.Abstractions.Billing;
 using Application.Dealers.Provision;
 using MediatR;
 using SharedKernel;
@@ -24,7 +25,11 @@ internal sealed class Provision : IEndpoint
         string? AcceptedTermsVersion = null,
         /// <summary>spr PR 3.3 (ADR B10): required by <see cref="CaptchaEndpointFilter"/> — see that filter
         /// for the 400/503 contract on a missing/invalid/unavailable token.</summary>
-        string? CaptchaToken = null) : IHasCaptchaToken;
+        string? CaptchaToken = null,
+        /// <summary>saas-v2 F1: plan picked on the pricing page. Null → the default plan.</summary>
+        string? PlanCode = null,
+        /// <summary>saas-v2 F1 (D2): <c>"monthly"</c> (default) or <c>"annual"</c>.</summary>
+        string? BillingInterval = null) : IHasCaptchaToken;
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
@@ -34,6 +39,14 @@ internal sealed class Provision : IEndpoint
             ISender sender,
             CancellationToken cancellationToken) =>
         {
+            if (!BillingIntervals.TryParse(request.BillingInterval, out var interval))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["billingInterval"] = ["El intervalo de facturación debe ser 'monthly' o 'annual'."]
+                });
+            }
+
             var command = new ProvisionDealerCommand(
                 DealerName: request.DealerName,
                 Subdomain: request.Subdomain,
@@ -44,7 +57,9 @@ internal sealed class Provision : IEndpoint
                 AcceptedTermsVersion: request.AcceptedTermsVersion,
                 AcceptanceIp: httpContext.Connection.RemoteIpAddress?.ToString(),
                 AcceptanceUserAgent: httpContext.Request.Headers.UserAgent.ToString(),
-                CaptchaToken: request.CaptchaToken);
+                PlanCode: string.IsNullOrWhiteSpace(request.PlanCode) ? null : request.PlanCode.Trim().ToLowerInvariant(),
+                CaptchaToken: request.CaptchaToken,
+                Interval: interval);
 
             Result<ProvisionDealerResponse> result = await sender.Send(command, cancellationToken);
 

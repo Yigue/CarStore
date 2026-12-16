@@ -27,6 +27,29 @@ public sealed class FakePlanCatalog(IOptions<StripeOptions> options) : IPlanCata
 
     private readonly StripeOptions _options = options.Value;
 
+    public string DefaultPlanCode => _options.DefaultPlanCode;
+
+    public bool FeatureGatingEnabled => _options.ResolvePlans().Values.Any(p => p.Features.Count > 0);
+
+    public string? GetPriceId(string code, BillingInterval interval)
+    {
+        if (string.IsNullOrWhiteSpace(code) || !_options.ResolvePlans().TryGetValue(code, out var plan))
+        {
+            return null;
+        }
+
+        string? priceId = interval == BillingInterval.Annual ? plan.AnnualPriceId : plan.PriceId;
+        return string.IsNullOrWhiteSpace(priceId) ? null : priceId;
+    }
+
+    public string? FindPlanCodeByPriceId(string? priceId) =>
+        string.IsNullOrWhiteSpace(priceId)
+            ? null
+            : _options.ResolvePlans()
+                .Where(p => p.Value.PriceId == priceId || p.Value.AnnualPriceId == priceId)
+                .Select(p => p.Key)
+                .FirstOrDefault();
+
     public Task<PlanDetails?> GetAsync(string code, CancellationToken ct = default)
     {
         var plans = _options.ResolvePlans();

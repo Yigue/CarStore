@@ -12,13 +12,16 @@ internal sealed class CreateCheckoutSessionCommandHandler : ICommandHandler<Crea
 {
     private readonly ISubscriptionGateway _subscriptionGateway;
     private readonly ICurrentTenantService _tenantService;
+    private readonly IPlanCatalog _planCatalog;
 
     public CreateCheckoutSessionCommandHandler(
         ISubscriptionGateway subscriptionGateway,
-        ICurrentTenantService tenantService)
+        ICurrentTenantService tenantService,
+        IPlanCatalog planCatalog)
     {
         _subscriptionGateway = subscriptionGateway;
         _tenantService = tenantService;
+        _planCatalog = planCatalog;
     }
 
     public async Task<Result<CheckoutSessionResponse>> Handle(CreateCheckoutSessionCommand request, CancellationToken cancellationToken)
@@ -28,9 +31,15 @@ internal sealed class CreateCheckoutSessionCommandHandler : ICommandHandler<Crea
             return Result.Failure<CheckoutSessionResponse>(CheckoutErrors.DealerMismatch);
         }
 
-        // spr PR 1.1 (ADR B1, D1): "plan único" — the caller never chooses a plan yet, there is exactly one.
+        // saas-v2 F1: the caller may pick a plan; it must be one of the configured ones.
+        string planCode = string.IsNullOrWhiteSpace(request.PlanCode) ? _planCatalog.DefaultPlanCode : request.PlanCode;
+        if (!_planCatalog.IsSellable(planCode))
+        {
+            return Result.Failure<CheckoutSessionResponse>(DealerSubscriptionErrors.UnknownPlanCode);
+        }
+
         var checkoutUrl = await _subscriptionGateway.CreateCheckoutSessionAsync(
-            request.DealerId, request.Email, DealerSubscription.DefaultPlanCode, CheckoutReturn.None, cancellationToken);
+            request.DealerId, request.Email, planCode, CheckoutReturn.None, request.Interval, cancellationToken);
         return Result.Success(new CheckoutSessionResponse(checkoutUrl));
     }
 }

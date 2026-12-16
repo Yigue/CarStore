@@ -1,3 +1,5 @@
+using Application.Abstractions.Billing;
+using Application.Billing.Entitlements;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Tenancy;
@@ -16,7 +18,10 @@ public sealed record GetBranchesQuery : IQuery<IReadOnlyList<BranchResponse>>;
 
 public sealed record BranchResponse(Guid Id, string Name, bool IsMain);
 
-internal sealed class CreateBranchCommandHandler(IApplicationDbContext context, ICurrentTenantService tenantService)
+internal sealed class CreateBranchCommandHandler(
+    IApplicationDbContext context,
+    ICurrentTenantService tenantService,
+    IPlanCatalog? planCatalog = null)
     : ICommandHandler<CreateBranchCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateBranchCommand command, CancellationToken cancellationToken)
@@ -27,6 +32,14 @@ internal sealed class CreateBranchCommandHandler(IApplicationDbContext context, 
 
         Guid dealerId = tenantService.DealerId;
         bool first = !await context.Branches.AnyAsync(b => b.DealerId == dealerId, cancellationToken);
+
+        // saas-v2 F1: the main branch is part of every plan; additional branches need multi_branch.
+        if (!first && planCatalog is not null &&
+            !await PlanFeatureAccess.HasFeatureAsync(context, planCatalog, dealerId, PlanFeatures.MultiBranch, cancellationToken))
+        {
+            return Result.Failure<Guid>(PlanFeatureAccess.FeatureUnavailable(PlanFeatures.MultiBranch));
+        }
+
         Result<Branch> created = Branch.Create(dealerId, command.Name, isMain: first);
         if (created.IsFailure)
             return Result.Failure<Guid>(created.Error);

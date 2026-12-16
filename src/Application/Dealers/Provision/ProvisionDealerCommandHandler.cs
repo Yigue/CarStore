@@ -73,7 +73,7 @@ internal sealed class ProvisionDealerCommandHandler(
         // catalog first — validate BEFORE any write (Stripe customer, DealerSettings, User, subscription row).
         // IsSellable is a pure config lookup (no provider call): provisioning must never fail because the
         // payment provider is briefly unreachable — ADR B8 already makes provisioning resilient to that.
-        string planCode = command.PlanCode ?? DealerSubscription.DefaultPlanCode;
+        string planCode = command.PlanCode ?? planCatalog.DefaultPlanCode;
         if (!planCatalog.IsSellable(planCode))
         {
             return Result.Failure<ProvisionDealerResponse>(DealerSubscriptionErrors.UnknownPlanCode);
@@ -197,6 +197,7 @@ internal sealed class ProvisionDealerCommandHandler(
                 command.AdminEmail,
                 planCode,
                 new CheckoutReturn(SuccessUrl: _tenantUrlBuilder.BuildCheckoutSuccessUrl()),
+                command.Interval,
                 cancellationToken);
         }
         catch (Exception ex)

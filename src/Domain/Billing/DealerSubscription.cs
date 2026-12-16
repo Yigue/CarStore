@@ -113,6 +113,20 @@ public sealed class DealerSubscription : Entity
         }
     }
 
+    /// <summary>
+    /// saas-v2 F1: the dealer is now on <paramref name="planCode"/> (self-service change, or the provider
+    /// reporting a price that belongs to another plan). Blank values are ignored, never cleared.
+    /// </summary>
+    public void ChangePlan(string planCode, string? planId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(planCode))
+        {
+            PlanCode = planCode;
+        }
+
+        SetPlan(planId ?? string.Empty);
+    }
+
     /// <summary>Stripe confirmed a trial subscription: Incomplete → Trialing.</summary>
     public void StartTrial(string stripeSubscriptionId, DateTime? trialEndsAt, DateTime periodStart, DateTime periodEnd)
     {

@@ -14,4 +14,15 @@ public sealed record PublicPlanResponse(
     long AmountMinor,
     string Currency,
     string Interval,
-    int TrialDays);
+    int TrialDays,
+    /// <summary>saas-v2 F1 (D2): annual price in minor units; null when the plan is sold monthly only.</summary>
+    long? AnnualAmountMinor = null,
+    string? AnnualCurrency = null,
+    /// <summary>saas-v2 F1: true for the plan new dealers get by default (highlighted on the pricing page).</summary>
+    bool IsDefault = false,
+    /// <summary>saas-v2 F1: numeric limits; null = unlimited for that resource.</summary>
+    PublicPlanLimits? Limits = null,
+    /// <summary>saas-v2 F1: feature flags included in the plan (e.g. <c>webhooks</c>, <c>multi_branch</c>).</summary>
+    IReadOnlyList<string>? Features = null);
+
+public sealed record PublicPlanLimits(int? MaxVehicles, int? MaxUsers, int? MaxApiKeys, int? MaxWebhooks);

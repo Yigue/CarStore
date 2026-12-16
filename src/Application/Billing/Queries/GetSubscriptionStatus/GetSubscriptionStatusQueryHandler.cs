@@ -17,15 +17,18 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
     private readonly IDealerSubscriptionRepository _repository;
     private readonly IApplicationDbContext _context;
     private readonly ISubscriptionGateway _subscriptionGateway;
+    private readonly IPlanCatalog? _planCatalog;
 
     public GetSubscriptionStatusQueryHandler(
         IDealerSubscriptionRepository repository,
         IApplicationDbContext context,
-        ISubscriptionGateway subscriptionGateway)
+        ISubscriptionGateway subscriptionGateway,
+        IPlanCatalog? planCatalog = null)
     {
         _repository = repository;
         _context = context;
         _subscriptionGateway = subscriptionGateway;
+        _planCatalog = planCatalog;
     }
 
     public async Task<Result<SubscriptionDto>> Handle(GetSubscriptionStatusQuery request, CancellationToken cancellationToken)
@@ -36,6 +39,13 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
         DateTime? trialEndsAt = subscription?.TrialEndsAt ?? DateTime.UtcNow.AddDays(14);
         DateTime currentPeriodEnd = subscription?.CurrentPeriodEnd ?? DateTime.UtcNow.AddDays(14);
         string planName = "SaaS Monthly Plan";
+
+        // saas-v2 F1: which plan and cadence the dealer is on, for the Suscripción tab.
+        string planCode = subscription?.PlanCode ?? _planCatalog?.DefaultPlanCode ?? DealerSubscription.DefaultPlanCode;
+        string? annualPriceId = _planCatalog?.GetPriceId(planCode, BillingInterval.Annual);
+        string billingInterval = annualPriceId is not null && subscription?.PlanId == annualPriceId
+            ? BillingIntervals.Annual
+            : BillingIntervals.Monthly;
 
         string reactivationUrl = string.Empty;
         if (subscription == null ||
@@ -62,9 +72,9 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
                     reactivationUrl = await _subscriptionGateway.CreateCheckoutSessionAsync(
                         request.DealerId,
                         adminUser.Email.Value,
-                        subscription?.PlanCode ?? DealerSubscription.DefaultPlanCode,
+                        planCode,
                         CheckoutReturn.None,
-                        cancellationToken);
+                        ct: cancellationToken);
                 }
                 catch
                 {
@@ -78,6 +88,9 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
             trialEndsAt,
             currentPeriodEnd,
             reactivationUrl,
-            planName));
+            planName,
+            planCode,
+            billingInterval,
+            subscription is { StripeSubscriptionId.Length: > 0, Status: SubscriptionStatus.Active or SubscriptionStatus.Trialing }));
     }
 }

@@ -22,15 +22,18 @@ internal sealed class ApplyBillingEventCommandHandler : ICommandHandler<ApplyBil
     private readonly IDealerSubscriptionRepository _repository;
     private readonly IPublisher _publisher;
     private readonly ILogger<ApplyBillingEventCommandHandler> _logger;
+    private readonly IPlanCatalog? _planCatalog;
 
     public ApplyBillingEventCommandHandler(
         IDealerSubscriptionRepository repository,
         IPublisher publisher,
-        ILogger<ApplyBillingEventCommandHandler> logger)
+        ILogger<ApplyBillingEventCommandHandler> logger,
+        IPlanCatalog? planCatalog = null)
     {
         _repository = repository;
         _publisher = publisher;
         _logger = logger;
+        _planCatalog = planCatalog;
     }
 
     public async Task<Result> Handle(ApplyBillingEventCommand request, CancellationToken cancellationToken)
@@ -121,7 +124,19 @@ internal sealed class ApplyBillingEventCommandHandler : ICommandHandler<ApplyBil
             subscription.AttachStripeCustomer(e.CustomerId);
         }
 
-        subscription.SetPlan(e.PriceId);
+        // saas-v2 F1: the price is the source of truth for the plan — a change made in the provider (or a
+        // self-service change confirmed by its webhook) moves the local plan code too. A price that no
+        // configured plan uses only updates PlanId and leaves the plan code alone.
+        string? planCodeFromPrice = _planCatalog?.FindPlanCodeByPriceId(e.PriceId);
+        if (planCodeFromPrice is not null)
+        {
+            subscription.ChangePlan(planCodeFromPrice, e.PriceId);
+        }
+        else
+        {
+            subscription.SetPlan(e.PriceId);
+        }
+
         if (e.PeriodStart.HasValue && e.PeriodEnd.HasValue)
         {
             subscription.RenewPeriod(e.PeriodStart.Value, e.PeriodEnd.Value);

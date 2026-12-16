@@ -42,6 +42,7 @@ public class RequireFeatureFilterTests
         await context.SaveChangesAsync();
 
         var planCatalog = new Mock<IPlanCatalog>();
+        planCatalog.SetupGet(p => p.FeatureGatingEnabled).Returns(true);
         planCatalog.Setup(p => p.GetFeaturesAsync("standard", It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)Array.Empty<string>());
 
@@ -65,6 +66,7 @@ public class RequireFeatureFilterTests
         await context.SaveChangesAsync();
 
         var planCatalog = new Mock<IPlanCatalog>();
+        planCatalog.SetupGet(p => p.FeatureGatingEnabled).Returns(true);
         planCatalog.Setup(p => p.GetFeaturesAsync("pro", It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)new List<string> { "crm" });
 
@@ -81,5 +83,31 @@ public class RequireFeatureFilterTests
 
         nextCalled.Should().BeTrue();
         result.Should().BeOfType<Ok>();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_WhenNoPlanDeclaresFeatures_GatingIsOff_CallsNext()
+    {
+        var dealerId = Guid.NewGuid();
+        var context = CreateContext(dealerId);
+        context.DealerSubscriptions.Add(DealerSubscription.CreatePending(dealerId, null, planId: string.Empty, planCode: "standard"));
+        await context.SaveChangesAsync();
+
+        var planCatalog = new Mock<IPlanCatalog>();
+        planCatalog.SetupGet(p => p.FeatureGatingEnabled).Returns(false);
+
+        var httpContext = BuildHttpContext(dealerId, context, planCatalog.Object);
+        var invocationContext = EndpointFilterInvocationContext.Create(httpContext);
+        var filter = new RequireFeatureFilter("webhooks");
+        bool nextCalled = false;
+
+        await filter.InvokeAsync(invocationContext, _ =>
+        {
+            nextCalled = true;
+            return ValueTask.FromResult<object?>(Results.Ok());
+        });
+
+        nextCalled.Should().BeTrue();
+        planCatalog.Verify(p => p.GetFeaturesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

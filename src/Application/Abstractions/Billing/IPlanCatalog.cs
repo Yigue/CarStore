@@ -15,7 +15,7 @@ public interface IPlanCatalog
     /// <summary>Returns the plan's details, or null when <paramref name="code"/> is not sellable.</summary>
     Task<PlanDetails?> GetAsync(string code, CancellationToken ct = default);
 
-    /// <summary>Returns every sellable plan (today: exactly one, per ADR B1).</summary>
+    /// <summary>Returns every sellable plan, ordered for display (saas-v2 F1: one or more).</summary>
     Task<IReadOnlyList<PlanDetails>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>
@@ -40,6 +40,34 @@ public interface IPlanCatalog
     /// unlocks nothing, unlike the numeric limits which fail OPEN).
     /// </summary>
     Task<IReadOnlyList<string>> GetFeaturesAsync(string code, CancellationToken ct = default);
+
+    /// <summary>saas-v2 F1: the plan new dealers get when they do not pick one (<c>Stripe:DefaultPlanCode</c>).</summary>
+    string DefaultPlanCode { get; }
+
+    /// <summary>
+    /// saas-v2 F1: config-only lookup of the provider price for <paramref name="code"/> and
+    /// <paramref name="interval"/>. Null when the plan is unknown or is not sold for that interval.
+    /// </summary>
+    string? GetPriceId(string code, BillingInterval interval);
+
+    /// <summary>
+    /// saas-v2 F1: config-only reverse lookup (provider price → plan code), used to keep the local plan
+    /// in sync when the provider reports a subscription on a different price. Null when no plan uses it.
+    /// </summary>
+    string? FindPlanCodeByPriceId(string? priceId);
+
+    /// <summary>
+    /// saas-v2 F1: true when at least one plan declares features. Feature gating is only enforced then,
+    /// so a deployment that never configured features (legacy single plan) keeps every route open.
+    /// </summary>
+    bool FeatureGatingEnabled { get; }
+}
+
+/// <summary>saas-v2 F1 (D2): billing cadence a dealer can buy a plan at.</summary>
+public enum BillingInterval
+{
+    Monthly = 0,
+    Annual = 1
 }
 
 /// <summary>Provider-agnostic snapshot of a sellable plan. <see cref="AmountMinor"/> is in minor currency units.</summary>
@@ -49,4 +77,33 @@ public sealed record PlanDetails(
     long AmountMinor,
     string Currency,
     string Interval,
-    int TrialDays);
+    int TrialDays,
+    string? AnnualPriceId = null,
+    long? AnnualAmountMinor = null,
+    string? AnnualCurrency = null,
+    int SortOrder = 0);
+
+/// <summary>saas-v2 F1: wire format of <see cref="BillingInterval"/> — <c>"monthly"</c> / <c>"annual"</c>.</summary>
+public static class BillingIntervals
+{
+    public const string Monthly = "monthly";
+    public const string Annual = "annual";
+
+    /// <summary>Null/blank → monthly. Unknown values fail so a typo never silently bills the wrong cadence.</summary>
+    public static bool TryParse(string? value, out BillingInterval interval)
+    {
+        interval = BillingInterval.Monthly;
+        if (string.IsNullOrWhiteSpace(value) || string.Equals(value, Monthly, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(value, Annual, StringComparison.OrdinalIgnoreCase))
+        {
+            interval = BillingInterval.Annual;
+            return true;
+        }
+
+        return false;
+    }
+}

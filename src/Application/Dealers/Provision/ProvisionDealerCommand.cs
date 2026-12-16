@@ -1,3 +1,4 @@
+using Application.Abstractions.Billing;
 using Application.Abstractions.Messaging;
 
 namespace Application.Dealers.Provision;
@@ -23,4 +24,6 @@ public sealed record ProvisionDealerCommand(
     /// already happened in <c>CaptchaEndpointFilter</c> BEFORE this command was dispatched — the
     /// handler does not re-verify it.
     /// </summary>
-    string? CaptchaToken = null) : ICommand<ProvisionDealerResponse>;
+    string? CaptchaToken = null,
+    /// <summary>saas-v2 F1 (D2): monthly or annual billing for the first checkout. Annual falls back to monthly when the plan has no annual price.</summary>
+    BillingInterval Interval = BillingInterval.Monthly) : ICommand<ProvisionDealerResponse>;

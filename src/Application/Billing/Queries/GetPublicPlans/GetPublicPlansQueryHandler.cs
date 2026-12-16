@@ -21,10 +21,25 @@ internal sealed class GetPublicPlansQueryHandler : IQueryHandler<GetPublicPlansQ
     {
         var plans = await _planCatalog.GetAllAsync(cancellationToken);
 
-        IReadOnlyList<PublicPlanResponse> response = plans
-            .Select(p => new PublicPlanResponse(p.Code, p.AmountMinor, p.Currency, p.Interval, p.TrialDays))
-            .ToList();
+        var response = new List<PublicPlanResponse>(plans.Count);
+        foreach (var p in plans)
+        {
+            var limits = await _planCatalog.GetEntitlementsAsync(p.Code, cancellationToken);
+            var features = await _planCatalog.GetFeaturesAsync(p.Code, cancellationToken);
 
-        return Result.Success(response);
+            response.Add(new PublicPlanResponse(
+                p.Code,
+                p.AmountMinor,
+                p.Currency,
+                p.Interval,
+                p.TrialDays,
+                p.AnnualAmountMinor,
+                p.AnnualCurrency,
+                string.Equals(p.Code, _planCatalog.DefaultPlanCode, StringComparison.Ordinal),
+                limits is null ? null : new PublicPlanLimits(limits.MaxVehicles, limits.MaxUsers, limits.MaxApiKeys, limits.MaxWebhooks),
+                features));
+        }
+
+        return Result.Success<IReadOnlyList<PublicPlanResponse>>(response);
     }
 }

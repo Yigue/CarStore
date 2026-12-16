@@ -8,9 +8,15 @@ namespace Infrastructure.Billing;
 
 public class NoOpSubscriptionGateway : ISubscriptionGateway
 {
-    public Task<string> CreateCheckoutSessionAsync(Guid dealerId, string dealerEmail, string planCode, CheckoutReturn checkoutReturn, CancellationToken ct = default)
+    public Task<string> CreateCheckoutSessionAsync(Guid dealerId, string dealerEmail, string planCode, CheckoutReturn checkoutReturn,
+        BillingInterval interval = BillingInterval.Monthly, CancellationToken ct = default)
     {
         return Task.FromResult("https://checkout.stripe.com/noop_session");
+    }
+
+    public Task ChangePlanAsync(string stripeSubscriptionId, string newPriceId, string planCode, CancellationToken ct = default)
+    {
+        return Task.CompletedTask;
     }
 
     public Task<SubscriptionStatus> GetStatusAsync(string stripeSubscriptionId, CancellationToken ct = default)
