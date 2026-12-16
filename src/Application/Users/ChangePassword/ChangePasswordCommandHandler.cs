@@ -1,5 +1,6 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Data;
+using Application.Abstractions.Email;
 using Application.Abstractions.Messaging;
 using Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +24,9 @@ namespace Application.Users.ChangePassword;
 internal sealed class ChangePasswordCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IPasswordHasher passwordHasher)
+    IPasswordHasher passwordHasher,
+    IBackgroundEmailQueue? emailQueue = null,
+    IDateTimeProvider? clock = null)
     : ICommandHandler<ChangePasswordCommand>
 {
     public async Task<Result> Handle(ChangePasswordCommand command, CancellationToken cancellationToken)
@@ -54,6 +57,7 @@ internal sealed class ChangePasswordCommandHandler(
 
         await context.SaveChangesAsync(cancellationToken);
 
+        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.PasswordChanged, clock?.UtcNow ?? DateTime.UtcNow);
         return Result.Success();
     }
 }

@@ -1,5 +1,6 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Data;
+using Application.Abstractions.Email;
 using Application.Abstractions.Messaging;
 using Application.Users.Login;
 using Domain.Users;
@@ -133,7 +134,8 @@ internal sealed class ConfirmTwoFactorSetupCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     ITwoFactorSecretProtector protector,
-    IDateTimeProvider clock) : ICommandHandler<ConfirmTwoFactorSetupCommand, RecoveryCodesResponse>
+    IDateTimeProvider clock,
+    IBackgroundEmailQueue? emailQueue = null) : ICommandHandler<ConfirmTwoFactorSetupCommand, RecoveryCodesResponse>
 {
     public async Task<Result<RecoveryCodesResponse>> Handle(ConfirmTwoFactorSetupCommand command, CancellationToken cancellationToken)
     {
@@ -152,6 +154,7 @@ internal sealed class ConfirmTwoFactorSetupCommandHandler(
         IReadOnlyList<string> codes = RecoveryCodes.Generate();
         user.ConfirmTwoFactor(clock.UtcNow, codes.Select(RecoveryCodes.Hash), step);
         await context.SaveChangesAsync(cancellationToken);
+        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.TwoFactorEnabled, clock.UtcNow);
 
         return new RecoveryCodesResponse(codes);
     }
@@ -165,7 +168,8 @@ internal sealed class DisableTwoFactorCommandHandler(
     IUserContext userContext,
     IPasswordHasher passwordHasher,
     ITwoFactorSecretProtector protector,
-    IDateTimeProvider clock) : ICommandHandler<DisableTwoFactorCommand>
+    IDateTimeProvider clock,
+    IBackgroundEmailQueue? emailQueue = null) : ICommandHandler<DisableTwoFactorCommand>
 {
     public async Task<Result> Handle(DisableTwoFactorCommand command, CancellationToken cancellationToken)
     {
@@ -181,6 +185,7 @@ internal sealed class DisableTwoFactorCommandHandler(
 
         user.DisableTwoFactor();
         await context.SaveChangesAsync(cancellationToken);
+        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.TwoFactorDisabled, clock.UtcNow);
         return Result.Success();
     }
 }
@@ -192,7 +197,8 @@ internal sealed class RegenerateRecoveryCodesCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     ITwoFactorSecretProtector protector,
-    IDateTimeProvider clock) : ICommandHandler<RegenerateRecoveryCodesCommand, RecoveryCodesResponse>
+    IDateTimeProvider clock,
+    IBackgroundEmailQueue? emailQueue = null) : ICommandHandler<RegenerateRecoveryCodesCommand, RecoveryCodesResponse>
 {
     public async Task<Result<RecoveryCodesResponse>> Handle(RegenerateRecoveryCodesCommand command, CancellationToken cancellationToken)
     {
@@ -209,6 +215,7 @@ internal sealed class RegenerateRecoveryCodesCommandHandler(
         IReadOnlyList<string> codes = RecoveryCodes.Generate();
         user.ReplaceRecoveryCodes(codes.Select(RecoveryCodes.Hash));
         await context.SaveChangesAsync(cancellationToken);
+        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.RecoveryCodesRegenerated, clock.UtcNow);
         return new RecoveryCodesResponse(codes);
     }
 }

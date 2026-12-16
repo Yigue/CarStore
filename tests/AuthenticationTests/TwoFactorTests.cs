@@ -1,4 +1,7 @@
 using Application.Abstractions.Authentication;
+using Application.Abstractions.Email;
+using Application.Users;
+using Application.Users.ChangePassword;
 using Application.Abstractions.Tenancy;
 using Application.Users.Login;
 using Application.Users.TwoFactor;
@@ -286,5 +289,59 @@ public class TwoFactorTests
             .Handle(new BeginTwoFactorSetupCommand(), CancellationToken.None);
 
         result.Error.Should().Be(TwoFactorErrors.AlreadyEnabled);
+    }
+
+    // ---------------------------------------------------------------- F5.5 security alerts
+
+    [Fact]
+    public async Task DisablingTwoFactor_QueuesSecurityAlert_ToTheAccountEmail()
+    {
+        await using ApplicationDbContext context = CreateContext();
+        User user = await SeedEnabledUserAsync(context, "reco1-reco1");
+        var queue = new Mock<IBackgroundEmailQueue>();
+        queue.Setup(q => q.TryEnqueue(It.IsAny<EmailTemplate>(), It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>()))
+            .Returns(true);
+
+        var handler = new DisableTwoFactorCommandHandler(
+            context, UserContext(user.Id), Mock.Of<IPasswordHasher>(h => h.Verify("pw", "hash")), IdentityProtector(), Clock(Now), queue.Object);
+        (await handler.Handle(new("pw", "reco1-reco1"), CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        queue.Verify(q => q.TryEnqueue(
+            EmailTemplate.SecurityAlert,
+            "admin@carstore.com",
+            It.Is<IReadOnlyDictionary<string, string>>(m => m["Event"] == SecurityAlerts.TwoFactorDisabled && m["Name"] == "Ada")), Times.Once);
+    }
+
+    [Fact]
+    public async Task FailedDisable_SendsNoAlert()
+    {
+        await using ApplicationDbContext context = CreateContext();
+        User user = await SeedEnabledUserAsync(context);
+        var queue = new Mock<IBackgroundEmailQueue>();
+
+        var handler = new DisableTwoFactorCommandHandler(
+            context, UserContext(user.Id), Mock.Of<IPasswordHasher>(), IdentityProtector(), Clock(Now), queue.Object);
+        (await handler.Handle(new("wrong", "000000"), CancellationToken.None)).IsFailure.Should().BeTrue();
+
+        queue.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ChangingPassword_QueuesSecurityAlert()
+    {
+        await using ApplicationDbContext context = CreateContext();
+        User user = await SeedEnabledUserAsync(context);
+        var hasher = new Mock<IPasswordHasher>();
+        hasher.Setup(h => h.Verify("old", "hash")).Returns(true);
+        hasher.Setup(h => h.Hash("NewPassw0rd!")).Returns("newhash");
+        var queue = new Mock<IBackgroundEmailQueue>();
+
+        var handler = new ChangePasswordCommandHandler(context, UserContext(user.Id), hasher.Object, queue.Object, Clock(Now));
+        (await handler.Handle(new ChangePasswordCommand("old", "NewPassw0rd!"), CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        queue.Verify(q => q.TryEnqueue(
+            EmailTemplate.SecurityAlert,
+            "admin@carstore.com",
+            It.Is<IReadOnlyDictionary<string, string>>(m => m["Event"] == SecurityAlerts.PasswordChanged)), Times.Once);
     }
 }

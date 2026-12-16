@@ -20,4 +20,7 @@ public enum EmailTemplate
     DepositExpiring,
     NewsletterConfirm,
     ServiceReminder,
+
+    /// <summary>saas-v2 F5.5: password changed, 2FA turned on/off, recovery codes replaced.</summary>
+    SecurityAlert,
 }
