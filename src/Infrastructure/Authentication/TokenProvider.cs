@@ -19,7 +19,16 @@ internal sealed class TokenProvider(IConfiguration configuration) : ITokenProvid
     /// is not configured — short on purpose: it only needs to survive the dealer-picker screen.</summary>
     private const int DefaultPendingSelectionExpirationMinutes = 5;
 
-    public string Create(User user, Guid dealerId, string roleName)
+    /// <summary>saas-v2 F5.4: session id claim, validated against <c>user_sessions</c> on every request.</summary>
+    // Not the registered "sid": inbound claim mapping would rename it to ClaimTypes.Sid.
+    public const string SessionIdClaimType = "session_id";
+
+    public string Create(User user, Guid dealerId, string roleName) => CreateSessionToken(user, dealerId, roleName, null);
+
+    public string CreateWithSession(User user, Guid dealerId, string roleName, Guid sessionId) =>
+        CreateSessionToken(user, dealerId, roleName, sessionId);
+
+    private string CreateSessionToken(User user, Guid dealerId, string roleName, Guid? sessionId)
     {
         var claims = new List<Claim>
         {
@@ -28,6 +37,11 @@ internal sealed class TokenProvider(IConfiguration configuration) : ITokenProvid
             new Claim("dealer_id", dealerId.ToString()),
             new Claim("role", roleName)
         };
+
+        if (sessionId is { } sid)
+        {
+            claims.Add(new Claim(SessionIdClaimType, sid.ToString()));
+        }
 
         // ADR-1: emit platform_role claim only for SuperAdmin users.
         // Claim absence is the correct signal for all tenant-scoped roles.

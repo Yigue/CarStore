@@ -16,7 +16,8 @@ namespace Application.Users.SelectDealer;
 internal sealed class SelectDealerCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    ITokenProvider tokenProvider) : ICommandHandler<SelectDealerCommand, string>
+    ITokenProvider tokenProvider,
+    IUserSessionService? sessions = null) : ICommandHandler<SelectDealerCommand, string>
 {
     public async Task<Result<string>> Handle(SelectDealerCommand command, CancellationToken cancellationToken)
     {
@@ -44,7 +45,9 @@ internal sealed class SelectDealerCommandHandler(
         }
 
         string roleName = await DealerAccessResolver.ResolveRoleNameAsync(context, user, roleId, cancellationToken);
-        string token = tokenProvider.Create(user, command.DealerId, roleName);
+        // saas-v2 F5.4: the pending token had no session; the real session starts here.
+        Guid? sessionId = sessions is null ? null : await sessions.StartAsync(user, cancellationToken);
+        string token = tokenProvider.CreateFor(user, command.DealerId, roleName, sessionId);
 
         return Result.Success(token);
     }

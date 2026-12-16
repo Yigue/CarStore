@@ -45,4 +45,10 @@ internal sealed class UserContext : IUserContext
     /// <summary>sfc B6.3 / RN-043: see <see cref="ClaimsPrincipalExtensions.IsPendingDealerSelection"/>.</summary>
     public bool IsPendingDealerSelection =>
         _httpContextAccessor.HttpContext?.User?.IsPendingDealerSelection() == true;
+
+    /// <summary>saas-v2 F5.4: see <see cref="IUserContext.SessionId"/>.</summary>
+    public Guid? SessionId =>
+        Guid.TryParse(_httpContextAccessor.HttpContext?.User?.FindFirst(TokenProvider.SessionIdClaimType)?.Value, out Guid sid)
+            ? sid
+            : null;
 }

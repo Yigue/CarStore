@@ -15,7 +15,8 @@ namespace Application.Users.SwitchDealer;
 internal sealed class SwitchDealerCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    ITokenProvider tokenProvider) : ICommandHandler<SwitchDealerCommand, string>
+    ITokenProvider tokenProvider,
+    IUserSessionService? sessions = null) : ICommandHandler<SwitchDealerCommand, string>
 {
     public async Task<Result<string>> Handle(SwitchDealerCommand command, CancellationToken cancellationToken)
     {
@@ -43,7 +44,10 @@ internal sealed class SwitchDealerCommandHandler(
         }
 
         string roleName = await DealerAccessResolver.ResolveRoleNameAsync(context, user, roleId, cancellationToken);
-        string token = tokenProvider.Create(user, command.DealerId, roleName);
+        // saas-v2 F5.4: switching dealers keeps the same session (same device, same sign-in).
+        Guid? sessionId = userContext.SessionId
+            ?? (sessions is null ? null : await sessions.StartAsync(user, cancellationToken));
+        string token = tokenProvider.CreateFor(user, command.DealerId, roleName, sessionId);
 
         return Result.Success(token);
     }

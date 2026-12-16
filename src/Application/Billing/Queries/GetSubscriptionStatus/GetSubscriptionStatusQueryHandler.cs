@@ -74,7 +74,9 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
                         adminUser.Email.Value,
                         planCode,
                         CheckoutReturn.None,
-                        ct: cancellationToken);
+                        // Keep the cadence the dealer had: an annual subscriber reactivates on the annual price.
+                        billingInterval == BillingIntervals.Annual ? BillingInterval.Annual : BillingInterval.Monthly,
+                        cancellationToken);
                 }
                 catch
                 {
