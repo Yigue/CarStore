@@ -74,6 +74,79 @@ public sealed class User : Entity
 
     public bool IsEmailVerified => EmailVerifiedAtUtc is not null;
 
+    // saas-v2 F5.1: TOTP two-factor authentication. Secrets are stored protected (Data Protection),
+    // recovery codes as SHA-256 hashes (comma-separated), never in clear.
+    public string? TwoFactorSecretProtected { get; private set; }
+    public string? TwoFactorPendingSecretProtected { get; private set; }
+    public DateTime? TwoFactorEnabledAtUtc { get; private set; }
+    public string? TwoFactorRecoveryCodeHashes { get; private set; }
+    /// <summary>Last accepted TOTP time step: a code can be used only once (replay protection).</summary>
+    public long? TwoFactorLastTimeStep { get; private set; }
+
+    public bool IsTwoFactorEnabled => TwoFactorEnabledAtUtc is not null && TwoFactorSecretProtected is not null;
+
+    public int TwoFactorRecoveryCodesLeft =>
+        string.IsNullOrEmpty(TwoFactorRecoveryCodeHashes) ? 0 : TwoFactorRecoveryCodeHashes.Split(',').Length;
+
+    /// <summary>Starts (or restarts) enrollment. Does not affect an already active 2FA until confirmed.</summary>
+    public void BeginTwoFactorSetup(string protectedSecret)
+    {
+        if (string.IsNullOrWhiteSpace(protectedSecret))
+            throw new DomainException("Two-factor secret cannot be empty");
+
+        TwoFactorPendingSecretProtected = protectedSecret;
+    }
+
+    public void ConfirmTwoFactor(DateTime nowUtc, IEnumerable<string> recoveryCodeHashes, long timeStep)
+    {
+        if (TwoFactorPendingSecretProtected is null)
+            throw new DomainException("There is no two-factor setup to confirm");
+
+        TwoFactorSecretProtected = TwoFactorPendingSecretProtected;
+        TwoFactorPendingSecretProtected = null;
+        TwoFactorEnabledAtUtc = nowUtc;
+        TwoFactorLastTimeStep = timeStep;
+        ReplaceRecoveryCodes(recoveryCodeHashes);
+    }
+
+    public void ReplaceRecoveryCodes(IEnumerable<string> recoveryCodeHashes)
+    {
+        TwoFactorRecoveryCodeHashes = string.Join(',', recoveryCodeHashes);
+    }
+
+    public void DisableTwoFactor()
+    {
+        TwoFactorSecretProtected = null;
+        TwoFactorPendingSecretProtected = null;
+        TwoFactorEnabledAtUtc = null;
+        TwoFactorRecoveryCodeHashes = null;
+        TwoFactorLastTimeStep = null;
+    }
+
+    /// <summary>False when the step was already used (or is older than the last accepted one).</summary>
+    public bool TryAcceptTimeStep(long timeStep)
+    {
+        if (TwoFactorLastTimeStep is { } last && timeStep <= last)
+            return false;
+
+        TwoFactorLastTimeStep = timeStep;
+        return true;
+    }
+
+    /// <summary>Single use: a matching recovery code is removed.</summary>
+    public bool TryConsumeRecoveryCode(string codeHash)
+    {
+        if (string.IsNullOrEmpty(TwoFactorRecoveryCodeHashes))
+            return false;
+
+        var hashes = TwoFactorRecoveryCodeHashes.Split(',').ToList();
+        if (!hashes.Remove(codeHash))
+            return false;
+
+        TwoFactorRecoveryCodeHashes = hashes.Count == 0 ? null : string.Join(',', hashes);
+        return true;
+    }
+
     /// <summary>
     /// Indicates whether the user is a platform-level SuperAdmin.
     /// SuperAdmin users are defined exclusively by DealerId == Guid.Empty.

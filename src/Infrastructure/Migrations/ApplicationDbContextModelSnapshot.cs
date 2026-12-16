@@ -2980,6 +2980,29 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("role_id");
 
+                    b.Property<DateTime?>("TwoFactorEnabledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("two_factor_enabled_at_utc");
+
+                    b.Property<long?>("TwoFactorLastTimeStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("two_factor_last_time_step");
+
+                    b.Property<string>("TwoFactorPendingSecretProtected")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("two_factor_pending_secret_protected");
+
+                    b.Property<string>("TwoFactorRecoveryCodeHashes")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("two_factor_recovery_code_hashes");
+
+                    b.Property<string>("TwoFactorSecretProtected")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("two_factor_secret_protected");
+
                     b.HasKey("Id")
                         .HasName("pk_users");
 

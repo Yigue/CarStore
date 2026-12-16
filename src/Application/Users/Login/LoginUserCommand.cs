@@ -13,8 +13,15 @@ public sealed record AvailableDealer(Guid DealerId, string DealerName);
 /// when the user has 2+ dealers and must pick one via <c>POST auth/select-dealer</c>. Exactly one of
 /// <see cref="Token"/>/<see cref="PendingToken"/> is non-null — never both, never neither.
 /// </summary>
-public sealed record LoginResult(string? Token, string? PendingToken, IReadOnlyList<AvailableDealer>? AvailableDealers)
+public sealed record LoginResult(
+    string? Token,
+    string? PendingToken,
+    IReadOnlyList<AvailableDealer>? AvailableDealers,
+    /// <summary>saas-v2 F5.1: set (alone) when the password was right but a TOTP/recovery code is still needed.</summary>
+    string? TwoFactorToken = null)
 {
+    public static LoginResult RequiresTwoFactor(string twoFactorToken) => new(null, null, null, twoFactorToken);
+
     public static LoginResult SingleDealer(string token) => new(token, null, null);
 
     public static LoginResult RequiresDealerSelection(string pendingToken, IReadOnlyList<AvailableDealer> availableDealers) =>

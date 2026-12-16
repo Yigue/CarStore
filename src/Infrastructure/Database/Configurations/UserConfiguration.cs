@@ -34,6 +34,10 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(u => u.TwoFactorSecretProtected).HasMaxLength(1024);
+        builder.Property(u => u.TwoFactorPendingSecretProtected).HasMaxLength(1024);
+        builder.Property(u => u.TwoFactorRecoveryCodeHashes).HasMaxLength(2048);
+
         builder.Property(u => u.Phone)
             .HasMaxLength(20)
             .IsRequired(false);
