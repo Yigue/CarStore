@@ -1425,6 +1425,14 @@ namespace Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("notifications_enabled");
 
+                    b.Property<DateTime?>("OnboardingDismissedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("onboarding_dismissed_at_utc");
+
+                    b.Property<DateTime?>("OnboardingPublicSiteVisitedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("onboarding_public_site_visited_at_utc");
+
                     b.Property<Guid?>("OwnerUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");
