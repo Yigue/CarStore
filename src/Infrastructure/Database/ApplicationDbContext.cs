@@ -52,6 +52,7 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext, Mic
     public DbSet<RolePermission> RolePermissions { get; set; }
     public DbSet<PasswordResetToken> PasswordResetTokens { get; set; }
     public DbSet<UserActionToken> UserActionTokens { get; set; }
+    public DbSet<UserSession> UserSessions { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<CarImage> CarImages { get; set; }
     public DbSet<ReconditioningTask> ReconditioningTasks { get; set; }

@@ -14,7 +14,8 @@ internal sealed class LoginUserCommandHandler(
     IApplicationDbContext context,
     IPasswordHasher passwordHasher,
     ITokenProvider tokenProvider,
-    ITwoFactorChallengeTokens? twoFactorChallenges = null) : ICommandHandler<LoginUserCommand, LoginResult>
+    ITwoFactorChallengeTokens? twoFactorChallenges = null,
+    IUserSessionService? sessions = null) : ICommandHandler<LoginUserCommand, LoginResult>
 {
     public async Task<Result<LoginResult>> Handle(LoginUserCommand command, CancellationToken cancellationToken)
     {
@@ -51,7 +52,7 @@ internal sealed class LoginUserCommandHandler(
             return LoginResult.RequiresTwoFactor(twoFactorChallenges.Create(user.Id));
         }
 
-        return await LoginCompletion.CompleteAsync(context, tokenProvider, user, cancellationToken);
+        return await LoginCompletion.CompleteAsync(context, tokenProvider, user, cancellationToken, sessions);
     }
 }
 
@@ -65,7 +66,8 @@ internal static class LoginCompletion
         IApplicationDbContext context,
         ITokenProvider tokenProvider,
         User user,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IUserSessionService? sessions = null)
     {
         // sfc B6.3 / RN-043: home dealer + every extra UserDealerMembership grant.
         Dictionary<Guid, Guid> memberships =
@@ -75,7 +77,8 @@ internal static class LoginCompletion
         {
             (Guid dealerId, Guid roleId) = memberships.First();
             string roleName = await DealerAccessResolver.ResolveRoleNameAsync(context, user, roleId, cancellationToken);
-            string token = tokenProvider.Create(user, dealerId, roleName);
+            Guid? sessionId = sessions is null ? null : await sessions.StartAsync(user, cancellationToken);
+            string token = tokenProvider.CreateFor(user, dealerId, roleName, sessionId);
 
             return LoginResult.SingleDealer(token);
         }

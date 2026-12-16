@@ -59,7 +59,8 @@ internal sealed class CompleteTwoFactorLoginCommandHandler(
     ITokenProvider tokenProvider,
     ITwoFactorChallengeTokens challenges,
     ITwoFactorSecretProtector protector,
-    IDateTimeProvider clock) : ICommandHandler<CompleteTwoFactorLoginCommand, LoginResult>
+    IDateTimeProvider clock,
+    IUserSessionService? sessions = null) : ICommandHandler<CompleteTwoFactorLoginCommand, LoginResult>
 {
     public async Task<Result<LoginResult>> Handle(CompleteTwoFactorLoginCommand command, CancellationToken cancellationToken)
     {
@@ -76,7 +77,7 @@ internal sealed class CompleteTwoFactorLoginCommandHandler(
 
         // Persist the consumed time step / recovery code before issuing anything.
         await context.SaveChangesAsync(cancellationToken);
-        return await LoginCompletion.CompleteAsync(context, tokenProvider, user, cancellationToken);
+        return await LoginCompletion.CompleteAsync(context, tokenProvider, user, cancellationToken, sessions);
     }
 }
 

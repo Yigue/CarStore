@@ -34,6 +34,7 @@ public interface IApplicationDbContext
     DbSet<RolePermission> RolePermissions { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<UserActionToken> UserActionTokens { get; }
+    DbSet<UserSession> UserSessions { get; }
     DbSet<OutboxMessage> OutboxMessages { get; }
     DbSet<CarImage> CarImages { get; }
     DbSet<ReconditioningTask> ReconditioningTasks { get; }

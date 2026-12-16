@@ -26,7 +26,8 @@ internal sealed class ChangePasswordCommandHandler(
     IUserContext userContext,
     IPasswordHasher passwordHasher,
     IBackgroundEmailQueue? emailQueue = null,
-    IDateTimeProvider? clock = null)
+    IDateTimeProvider? clock = null,
+    IUserSessionService? sessions = null)
     : ICommandHandler<ChangePasswordCommand>
 {
     public async Task<Result> Handle(ChangePasswordCommand command, CancellationToken cancellationToken)
@@ -57,7 +58,12 @@ internal sealed class ChangePasswordCommandHandler(
 
         await context.SaveChangesAsync(cancellationToken);
 
-        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.PasswordChanged, clock?.UtcNow ?? DateTime.UtcNow);
+        DateTime now = clock?.UtcNow ?? DateTime.UtcNow;
+        // saas-v2 F5.4: whoever knew the old password is signed out everywhere except here.
+        await Sessions.UserSessionRevocation.RevokeOthersAsync(
+            context, user.Id, userContext.SessionId, now, sessions, cancellationToken);
+
+        SecurityAlerts.Notify(emailQueue, user, SecurityAlerts.PasswordChanged, now);
         return Result.Success();
     }
 }

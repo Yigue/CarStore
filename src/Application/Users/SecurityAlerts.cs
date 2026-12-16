@@ -15,6 +15,10 @@ public static class SecurityAlerts
     public const string TwoFactorDisabled = "se desactivó la verificación en dos pasos";
     public const string RecoveryCodesRegenerated = "se generaron nuevos códigos de recuperación";
 
+    /// <summary>saas-v2 F5.4: first sign-in from a device (user agent) never seen for this user.</summary>
+    public static string NewDeviceSignIn(string device, string? ip) =>
+        ip is null ? $"se inició sesión desde un dispositivo nuevo ({device})" : $"se inició sesión desde un dispositivo nuevo ({device}, IP {ip})";
+
     public static void Notify(IBackgroundEmailQueue? queue, User user, string @event, DateTime nowUtc)
     {
         if (queue is null)

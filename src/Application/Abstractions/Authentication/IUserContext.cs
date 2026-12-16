@@ -50,4 +50,7 @@ public interface IUserContext
     /// unexpected caller silently answer "yes, this is pending".
     /// </remarks>
     bool IsPendingDealerSelection => false;
+
+    /// <summary>saas-v2 F5.4: the <c>session_id</c> claim of the current token; null for tokens issued before sessions existed.</summary>
+    Guid? SessionId => null;
 }

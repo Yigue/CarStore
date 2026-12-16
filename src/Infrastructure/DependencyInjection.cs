@@ -491,6 +491,22 @@ public static class DependencyInjection
                     ClockSkew = TimeSpan.Zero
                 };
 
+                // saas-v2 F5.4: a token whose session was closed ("cerrar sesión" remoto, cambio de contraseña)
+                // stops working even though its signature and lifetime are still valid. Tokens without the claim
+                // (issued before sessions existed, or the short-lived pending/2FA tokens) are unaffected.
+                o.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async ctx =>
+                    {
+                        string? raw = ctx.Principal?.FindFirst(TokenProvider.SessionIdClaimType)?.Value;
+                        if (raw is null || !Guid.TryParse(raw, out Guid sessionId))
+                            return;
+
+                        IUserSessionService sessions = ctx.HttpContext.RequestServices.GetRequiredService<IUserSessionService>();
+                        if (!await sessions.IsActiveAsync(sessionId, ctx.HttpContext.RequestAborted))
+                            ctx.Fail("The session was closed.");
+                    },
+                };
             });
 
         services.AddHttpContextAccessor();
@@ -501,6 +517,7 @@ public static class DependencyInjection
         services.AddSingleton<ITokenProvider, TokenProvider>();
         services.AddSingleton<ITwoFactorChallengeTokens, TwoFactorChallengeTokens>();
         services.AddSingleton<ITwoFactorSecretProtector, DataProtectionTwoFactorSecretProtector>();
+        services.AddScoped<IUserSessionService, UserSessionService>();
 
         return services;
     }
