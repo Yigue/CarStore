@@ -53,7 +53,7 @@ public class CreateCheckoutSessionTests
         var fakeClient = new CapturingStripeClient();
         var gateway = new StripeSubscriptionGateway(fakeClient, repository.Object, configuration, options, planCatalog.Object);
 
-        var url = await gateway.CreateCheckoutSessionAsync(dealerId, "admin@dealer.com", "standard", CheckoutReturn.None, CancellationToken.None);
+        var url = await gateway.CreateCheckoutSessionAsync(dealerId, "admin@dealer.com", "standard", CheckoutReturn.None, ct: CancellationToken.None);
 
         url.Should().Be("https://checkout.stripe.com/fake");
         fakeClient.CapturedSessionOptions.Should().NotBeNull();

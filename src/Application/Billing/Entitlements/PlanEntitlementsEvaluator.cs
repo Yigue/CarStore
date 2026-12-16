@@ -53,10 +53,20 @@ public static class PlanEntitlementsEvaluator
         if (exceeded.Count > 0 && policy == DowngradePolicy.RejectIfExceeds)
             return Result.Failure<DowngradeAssessment>(Error.Conflict(
                 "PLAN_DOWNGRADE_EXCEEDS_LIMITS",
-                $"The target plan limits are below current usage for: {string.Join(", ", exceeded)}."));
+                $"Tu uso actual supera los límites del plan elegido en: {string.Join(", ", exceeded.Select(ResourceLabel))}. " +
+                "Liberá espacio antes de cambiar a ese plan."));
 
         return new DowngradeAssessment(exceeded.Count > 0, exceeded);
     }
+
+    private static string ResourceLabel(PlanResource resource) => resource switch
+    {
+        PlanResource.Vehicles => "autos",
+        PlanResource.Users => "usuarios",
+        PlanResource.ApiKeys => "claves de API",
+        PlanResource.Webhooks => "webhooks",
+        _ => resource.ToString()
+    };
 
     private static Error LimitExceeded(PlanResource resource, int used, int limit) => resource switch
     {

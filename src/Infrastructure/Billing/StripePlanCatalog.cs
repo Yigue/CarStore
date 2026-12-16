@@ -3,18 +3,13 @@ using Application.Billing.Entitlements;
 using Infrastructure.Caching;
 using Microsoft.Extensions.Options;
 using Stripe;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Infrastructure.Billing;
 
 /// <summary>
 /// spr PR 1.1 (ADR B1, D1): reads the live price from Stripe and caches it 1h in <see cref="ICacheService"/>
 /// (same pattern as <c>PermissionProvider</c>/<c>CachedBrandService</c>) — the landing/checkout/provisioning
-/// never need to call Stripe directly.
+/// never need to call Stripe directly. saas-v2 F1: several plans, each with an optional annual price.
 /// </summary>
 internal sealed class StripePlanCatalog : IPlanCatalog
 {
@@ -29,6 +24,10 @@ internal sealed class StripePlanCatalog : IPlanCatalog
         _options = options.Value;
     }
 
+    public string DefaultPlanCode => _options.DefaultPlanCode;
+
+    public bool FeatureGatingEnabled => PlanCatalogConfig.FeatureGatingEnabled(_options);
+
     public async Task<PlanDetails?> GetAsync(string code, CancellationToken ct = default)
     {
         var plans = _options.ResolvePlans();
@@ -39,7 +38,7 @@ internal sealed class StripePlanCatalog : IPlanCatalog
 
         var cacheKey = CacheKeys.BillingPlan(code);
         var cached = await _cacheService.GetAsync<PlanDetails>(cacheKey, ct);
-        if (cached is not null)
+        if (cached is not null && cached.PriceId == plan.PriceId && cached.AnnualPriceId == NullIfBlank(plan.AnnualPriceId))
         {
             return cached;
         }
@@ -47,13 +46,23 @@ internal sealed class StripePlanCatalog : IPlanCatalog
         var priceService = new PriceService(_stripeClient);
         var price = await priceService.GetAsync(plan.PriceId, cancellationToken: ct);
 
+        Price? annual = null;
+        if (!string.IsNullOrWhiteSpace(plan.AnnualPriceId))
+        {
+            annual = await priceService.GetAsync(plan.AnnualPriceId, cancellationToken: ct);
+        }
+
         var details = new PlanDetails(
             code,
             plan.PriceId,
             price.UnitAmount ?? 0,
             price.Currency ?? "usd",
             price.Recurring?.Interval ?? "month",
-            _options.TrialDays);
+            _options.TrialDays,
+            NullIfBlank(plan.AnnualPriceId),
+            annual?.UnitAmount,
+            annual?.Currency,
+            plan.SortOrder);
 
         await _cacheService.SetAsync(cacheKey, details, CacheTTL.BillingPlan, ct);
         return details;
@@ -61,10 +70,9 @@ internal sealed class StripePlanCatalog : IPlanCatalog
 
     public async Task<IReadOnlyList<PlanDetails>> GetAllAsync(CancellationToken ct = default)
     {
-        var codes = _options.ResolvePlans().Keys.ToArray();
-        var result = new List<PlanDetails>(codes.Length);
+        var result = new List<PlanDetails>();
 
-        foreach (var code in codes)
+        foreach (var code in PlanCatalogConfig.OrderedCodes(_options))
         {
             var details = await GetAsync(code, ct);
             if (details is not null)
@@ -79,32 +87,22 @@ internal sealed class StripePlanCatalog : IPlanCatalog
     public bool IsSellable(string code) =>
         !string.IsNullOrWhiteSpace(code) && _options.ResolvePlans().ContainsKey(code);
 
+    public string? GetPriceId(string code, BillingInterval interval) =>
+        PlanCatalogConfig.GetPriceId(_options, code, interval);
+
+    public string? FindPlanCodeByPriceId(string? priceId) =>
+        PlanCatalogConfig.FindPlanCodeByPriceId(_options, priceId);
+
     /// <summary>
     /// sfc A3.1 (A1, A21, RN-011): config-only (no Stripe call) — a plan with no configured
     /// <see cref="StripePlanOptions.Limits"/> section returns null (fail-open, unlimited).
     /// </summary>
-    public Task<PlanLimits?> GetEntitlementsAsync(string code, CancellationToken ct = default)
-    {
-        var plans = _options.ResolvePlans();
-        if (string.IsNullOrWhiteSpace(code) || !plans.TryGetValue(code, out var plan) || plan.Limits is null)
-        {
-            return Task.FromResult<PlanLimits?>(null);
-        }
-
-        var limits = plan.Limits;
-        return Task.FromResult<PlanLimits?>(
-            new PlanLimits(limits.MaxVehicles, limits.MaxUsers, limits.MaxApiKeys, limits.MaxWebhooks));
-    }
+    public Task<PlanLimits?> GetEntitlementsAsync(string code, CancellationToken ct = default) =>
+        Task.FromResult(PlanCatalogConfig.GetLimits(_options, code));
 
     /// <summary>sfc A3.2 (A2, A24, RN-020, RN-021): config-only — an unconfigured plan unlocks nothing.</summary>
-    public Task<IReadOnlyList<string>> GetFeaturesAsync(string code, CancellationToken ct = default)
-    {
-        var plans = _options.ResolvePlans();
-        if (string.IsNullOrWhiteSpace(code) || !plans.TryGetValue(code, out var plan))
-        {
-            return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
-        }
+    public Task<IReadOnlyList<string>> GetFeaturesAsync(string code, CancellationToken ct = default) =>
+        Task.FromResult(PlanCatalogConfig.GetFeatures(_options, code));
 
-        return Task.FromResult<IReadOnlyList<string>>(plan.Features);
-    }
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

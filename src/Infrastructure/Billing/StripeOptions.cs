@@ -56,11 +56,24 @@ public sealed class StripeOptions
     }
 }
 
-/// <summary>spr PR 1.1 (ADR B1): one sellable plan's Stripe price id. Grows as multi-plan support lands.</summary>
+/// <summary>
+/// One sellable plan: its Stripe prices, limits and features. saas-v2 F1: several plans can be configured
+/// (<c>Stripe:Plans:{code}</c>), each with a monthly price and an optional annual price.
+/// </summary>
 public sealed class StripePlanOptions
 {
+    /// <summary>Monthly Stripe price id.</summary>
     [Required(AllowEmptyStrings = false)]
     public string PriceId { get; set; } = string.Empty;
+
+    /// <summary>saas-v2 F1 (D2): optional annual Stripe price id. Absent → the plan is sold monthly only.</summary>
+    public string? AnnualPriceId { get; set; }
+
+    /// <summary>
+    /// saas-v2 F1: display order on the pricing page (lower first). Configuration binding sorts keys
+    /// alphabetically, so the order the plans are written in cannot be relied on.
+    /// </summary>
+    public int SortOrder { get; set; }
 
     /// <summary>
     /// sfc A3.1 (A1, A21, RN-011): optional numeric limits for this plan — <c>Billing:Plans:{code}:Limits</c>.

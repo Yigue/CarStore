@@ -68,15 +68,18 @@ public sealed class StripeSubscriptionGateway : ISubscriptionGateway
         return customer.Id;
     }
 
-    public async Task<string> CreateCheckoutSessionAsync(Guid dealerId, string dealerEmail, string planCode, CheckoutReturn checkoutReturn, CancellationToken ct = default)
+    public async Task<string> CreateCheckoutSessionAsync(Guid dealerId, string dealerEmail, string planCode, CheckoutReturn checkoutReturn,
+        BillingInterval interval = BillingInterval.Monthly, CancellationToken ct = default)
     {
         string stripeCustomerId = await CreateCustomerAsync(dealerId, dealerEmail, ct);
 
         // spr PR 1.1 (ADR B1): resolve the price through the catalog instead of _options.PriceId directly,
         // so the gateway is plan-aware. Falls back to the legacy PriceId if the catalog has nothing for the
         // code (should not happen once StripeOptionsValidator passes, but never block checkout on it).
-        var plan = await _planCatalog.GetAsync(planCode, ct);
-        string priceId = plan?.PriceId ?? _options.PriceId;
+        // saas-v2 F1: the annual price when asked for and configured; otherwise the monthly one.
+        string priceId = _planCatalog.GetPriceId(planCode, interval)
+            ?? _planCatalog.GetPriceId(planCode, BillingInterval.Monthly)
+            ?? _options.PriceId;
 
         var sessionService = new SessionService(_stripeClient);
         string baseUrl = (_configuration["Frontend:BaseUrl"] ?? "http://localhost:3000").TrimEnd('/');
@@ -96,6 +99,8 @@ public sealed class StripeSubscriptionGateway : ISubscriptionGateway
                 }
             },
             Mode = "subscription",
+            // saas-v2 F1 (D2): launch coupons / promotion codes created in the Stripe dashboard.
+            AllowPromotionCodes = true,
             SubscriptionData = new SessionSubscriptionDataOptions
             {
                 TrialPeriodDays = _options.TrialDays > 0 ? _options.TrialDays : null,
@@ -116,6 +121,41 @@ public sealed class StripeSubscriptionGateway : ISubscriptionGateway
 
         var session = await sessionService.CreateAsync(options, cancellationToken: ct);
         return session.Url;
+    }
+
+    public async Task ChangePlanAsync(string stripeSubscriptionId, string newPriceId, string planCode, CancellationToken ct = default)
+    {
+        var subscriptionService = new SubscriptionService(_stripeClient);
+        var subscription = await subscriptionService.GetAsync(stripeSubscriptionId, cancellationToken: ct);
+        var item = subscription.Items?.Data?.FirstOrDefault()
+            ?? throw new InvalidOperationException($"Subscription {stripeSubscriptionId} has no items to change.");
+
+        var metadata = new Dictionary<string, string>(subscription.Metadata ?? new Dictionary<string, string>())
+        {
+            ["planCode"] = planCode
+        };
+
+        if (item.Price?.Id == newPriceId)
+        {
+            // Idempotent: same price, only make sure the metadata agrees.
+            await subscriptionService.UpdateAsync(stripeSubscriptionId,
+                new SubscriptionUpdateOptions { Metadata = metadata }, cancellationToken: ct);
+            return;
+        }
+
+        var options = new SubscriptionUpdateOptions
+        {
+            Items = new List<SubscriptionItemOptions>
+            {
+                new SubscriptionItemOptions { Id = item.Id, Price = newPriceId }
+            },
+            // Stripe credits the unused time of the old price and charges the new one pro rata.
+            ProrationBehavior = "create_prorations",
+            // A plan change also undoes a pending cancellation: the dealer is choosing to stay.
+            CancelAtPeriodEnd = false,
+            Metadata = metadata
+        };
+        await subscriptionService.UpdateAsync(stripeSubscriptionId, options, cancellationToken: ct);
     }
 
     public async Task CancelSubscriptionAsync(string stripeSubscriptionId, CancellationToken ct = default)

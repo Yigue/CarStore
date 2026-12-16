@@ -14,8 +14,17 @@ public interface ISubscriptionGateway
     /// <summary>
     /// Returns a hosted checkout URL for the given dealer and plan. Trial per StripeOptions.TrialDays.
     /// spr PR 1.1 (ADR B1): the session's metadata MUST carry <c>planCode</c> so the webhook can persist it.
+    /// saas-v2 F1: <paramref name="interval"/> picks the monthly or annual price; promotion codes are accepted.
     /// </summary>
     Task<string> CreateCheckoutSessionAsync(Guid dealerId, string dealerEmail, string planCode, CheckoutReturn checkoutReturn,
+        BillingInterval interval = BillingInterval.Monthly, CancellationToken ct = default);
+
+    /// <summary>
+    /// saas-v2 F1: moves an existing subscription to another price (plan and/or interval), prorating the
+    /// difference, and stamps <c>planCode</c> in its metadata so later webhooks agree. Must be idempotent:
+    /// moving to the price the subscription already has is not an error.
+    /// </summary>
+    Task ChangePlanAsync(string stripeSubscriptionId, string newPriceId, string planCode,
         CancellationToken ct = default);
 
     /// <summary>Probes Stripe for the current subscription status (used only as a reconciliation

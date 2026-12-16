@@ -56,7 +56,7 @@ public class ProvisionDealerCommandHandlerTests
                  .Returns(Task.CompletedTask);
         var gateway = new Mock<Application.Abstractions.Billing.ISubscriptionGateway>();
         gateway.Setup(g => g.CreateCustomerAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("cus_123");
-        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<CancellationToken>())).ReturnsAsync("https://checkout.stripe.com/123");
+        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<Application.Abstractions.Billing.BillingInterval>(), It.IsAny<CancellationToken>())).ReturnsAsync("https://checkout.stripe.com/123");
 
         var handler = new ProvisionDealerCommandHandler(context, context, hasher.Object, publisher.Object, gateway.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<ProvisionDealerCommandHandler>.Instance, Application.UnitTests.Legal.FakeLegalTermsProvider.Recorder(context), PlanCatalogStub().Object);
         var command = ValidCommand();
@@ -98,7 +98,7 @@ public class ProvisionDealerCommandHandlerTests
                  .Returns(Task.CompletedTask);
         var gateway = new Mock<Application.Abstractions.Billing.ISubscriptionGateway>();
         gateway.Setup(g => g.CreateCustomerAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("cus_123");
-        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<CancellationToken>())).ReturnsAsync("https://checkout.stripe.com/123");
+        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<Application.Abstractions.Billing.BillingInterval>(), It.IsAny<CancellationToken>())).ReturnsAsync("https://checkout.stripe.com/123");
 
         var handler = new ProvisionDealerCommandHandler(context, context, HasherReturning().Object, publisher.Object, gateway.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<ProvisionDealerCommandHandler>.Instance, Application.UnitTests.Legal.FakeLegalTermsProvider.Recorder(context), PlanCatalogStub().Object);
 
@@ -243,7 +243,7 @@ public class ProvisionDealerCommandHandlerTests
         var gateway = new Mock<Application.Abstractions.Billing.ISubscriptionGateway>();
         gateway.Setup(g => g.CreateCustomerAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                .ThrowsAsync(new System.Net.Http.HttpRequestException("Stripe is unreachable"));
-        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<CancellationToken>()))
+        gateway.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Application.Abstractions.Billing.CheckoutReturn>(), It.IsAny<Application.Abstractions.Billing.BillingInterval>(), It.IsAny<CancellationToken>()))
                .ThrowsAsync(new System.Net.Http.HttpRequestException("Stripe is unreachable"));
 
         var handler = new ProvisionDealerCommandHandler(context, context, HasherReturning().Object, publisher.Object, gateway.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<ProvisionDealerCommandHandler>.Instance, Application.UnitTests.Legal.FakeLegalTermsProvider.Recorder(context), PlanCatalogStub().Object);

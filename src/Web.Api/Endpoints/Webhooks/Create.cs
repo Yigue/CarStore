@@ -1,3 +1,4 @@
+using Application.Abstractions.Billing;
 using Application.Webhooks.Create;
 using MediatR;
 using SharedKernel;
@@ -21,6 +22,7 @@ internal sealed class Create : IEndpoint
                 CustomResults.Problem);
         })
         .HasPermission(Permissions.WebhooksManage)
+        .RequireFeature(PlanFeatures.Webhooks)
         .WithTags(Tags.Webhooks)
         .WithName("CreateWebhookSubscription")
         .Produces<CreateWebhookSubscriptionResponse>(StatusCodes.Status201Created)
