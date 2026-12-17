@@ -24,6 +24,8 @@ public class IgnoreQueryFiltersAllowListTests
         "Common/TenantQueryExtensions.cs",
         // Platform staff operate across dealerships by design.
         "Platform/",
+        // saas-v2 F4.2: the publisher dedupes per dealer and billing events resolve the dealer from the provider customer, outside a tenant context.
+        "Notifications/",
         // Anonymous / pre-tenant flows: there is no tenant to filter by yet.
         "Users/Login/",
         "Users/Register/",

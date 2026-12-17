@@ -95,6 +95,8 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext, Mic
     public DbSet<Domain.AfterSales.ServiceReminder> ServiceReminders { get; set; }
     public DbSet<Domain.Branches.Branch> Branches { get; set; }
     public DbSet<Domain.Branches.UserBranch> UserBranches { get; set; }
+    public DbSet<Domain.Notifications.Notification> Notifications { get; set; }
+    public DbSet<Domain.Notifications.NotificationRead> NotificationReads { get; set; }
     public DbSet<Domain.Common.DealerSequence> DealerSequences { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -270,6 +272,8 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext, Mic
         modelBuilder.Entity<Domain.AfterSales.ServiceReminder>().HasQueryFilter(x =>
             !_tenantService.HasTenant || x.DealerId == _tenantService.DealerId);
         modelBuilder.Entity<Domain.Branches.Branch>().HasQueryFilter(x =>
+            !_tenantService.HasTenant || x.DealerId == _tenantService.DealerId);
+        modelBuilder.Entity<Domain.Notifications.Notification>().HasQueryFilter(x =>
             !_tenantService.HasTenant || x.DealerId == _tenantService.DealerId);
         // sfc B4.3: tenant-scoped like DealerSettings/Branch; the real allocation path bypasses
         // this filter entirely via raw SQL (DealerSequenceAllocator), so it only matters for the

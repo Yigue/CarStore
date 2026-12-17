@@ -104,6 +104,8 @@ internal sealed class TestApplicationDbContext : DbContext, IApplicationDbContex
     public DbSet<Domain.AfterSales.ServiceReminder> ServiceReminders => Set<Domain.AfterSales.ServiceReminder>();
     public DbSet<Domain.Branches.Branch> Branches => Set<Domain.Branches.Branch>();
     public DbSet<Domain.Branches.UserBranch> UserBranches => Set<Domain.Branches.UserBranch>();
+    public DbSet<Domain.Notifications.Notification> Notifications => Set<Domain.Notifications.Notification>();
+    public DbSet<Domain.Notifications.NotificationRead> NotificationReads => Set<Domain.Notifications.NotificationRead>();
     public DbSet<Domain.Marketing.Subscriber> Subscribers => Set<Domain.Marketing.Subscriber>();
     public DbSet<Domain.Integrations.DealerIntegration> DealerIntegrations => Set<Domain.Integrations.DealerIntegration>();
     public DbSet<Domain.Integrations.IntegrationCommand> IntegrationCommands => Set<Domain.Integrations.IntegrationCommand>();
