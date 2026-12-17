@@ -67,6 +67,8 @@ public interface IApplicationDbContext
     DbSet<Domain.AfterSales.ServiceReminder> ServiceReminders { get; }
     DbSet<Domain.Branches.Branch> Branches { get; }
     DbSet<Domain.Branches.UserBranch> UserBranches { get; }
+    DbSet<Domain.Notifications.Notification> Notifications { get; }
+    DbSet<Domain.Notifications.NotificationRead> NotificationReads { get; }
     DbSet<Domain.Marketing.Subscriber> Subscribers { get; }
     DbSet<Domain.Integrations.DealerIntegration> DealerIntegrations { get; }
     DbSet<Domain.Integrations.IntegrationCommand> IntegrationCommands { get; }

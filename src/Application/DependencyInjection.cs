@@ -23,6 +23,7 @@ public static class DependencyInjection
         // Shared write path for the lead timeline, injected into the notification handlers that
         // populate it. Scoped so it joins the same unit of work as the handler that uses it.
         services.AddScoped<LeadActivityRecorder>();
+        services.AddScoped<Notifications.NotificationPublisher>();
         services.AddScoped<Application.Platform.AuditLogs.PlatformAuditLogRecorder>();
 
         services.AddScoped<Application.Legal.LegalAcceptanceRecorder>();
