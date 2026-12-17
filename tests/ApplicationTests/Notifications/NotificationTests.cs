@@ -151,9 +151,13 @@ public class NotificationTests
         var handler = new BillingNotificationHandler(context, new NotificationPublisher(context), Clock());
         var failed = new PaymentFailed("evt_1", Now, "cus_123", null, 1);
 
+        // The billing job commits after each applied event; the handler itself never saves.
         await handler.Handle(failed, CancellationToken.None);
+        await context.SaveChangesAsync();
         await handler.Handle(failed, CancellationToken.None);
+        await context.SaveChangesAsync();
         await handler.Handle(new PaymentFailed("evt_x", Now, "cus_unknown", null, 1), CancellationToken.None);
+        await context.SaveChangesAsync();
 
         var stored = context.Notifications.Single();
         stored.Audience.Should().Be(NotificationAudience.Admins);

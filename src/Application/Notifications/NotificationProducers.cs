@@ -98,10 +98,9 @@ internal sealed class BillingNotificationHandler(
             clock.UtcNow,
             cancellationToken);
 
-        if (published)
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
+        // No SaveChanges here: the billing job commits this together with the subscription state, so a failed
+        // apply never leaves a notice (or a half-applied state) behind.
+        _ = published;
     }
 
     public async Task Handle(TrialWillEnd notification, CancellationToken cancellationToken)
@@ -125,10 +124,9 @@ internal sealed class BillingNotificationHandler(
             clock.UtcNow,
             cancellationToken);
 
-        if (published)
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
+        // No SaveChanges here: the billing job commits this together with the subscription state, so a failed
+        // apply never leaves a notice (or a half-applied state) behind.
+        _ = published;
     }
 
     private async Task<Guid?> DealerOfAsync(string customerId, CancellationToken cancellationToken) =>
