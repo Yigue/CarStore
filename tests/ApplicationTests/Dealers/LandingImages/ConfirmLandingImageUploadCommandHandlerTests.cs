@@ -67,8 +67,6 @@ public class ConfirmLandingImageUploadCommandHandlerTests
             .ReturnsAsync(() => head is null ? null : new MemoryStream(head));
         storage.Setup(s => s.UploadFileAsync(It.IsAny<Stream>(), confirmedKey, It.IsAny<string>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(confirmedKey);
-        storage.Setup(s => s.GetPresignedUrlAsync(confirmedKey, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Uri("https://example.com/landing/fake-image.png"));
         return storage;
     }
 
@@ -85,13 +83,14 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         var imageId = Guid.NewGuid();
         var storage = ArrangeStorage(DealerId, imageId, "png", Png);
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(DealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(DealerId).Object);
 
         var command = new ConfirmLandingImageUploadCommand(imageId, "banner.png", "image/png", 2048);
         var result = await handler.Handle(command, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Url.Should().Be("https://example.com/landing/fake-image.png");
+        // Stable public route, never a presigned URL: saved landing configs must not expire.
+        result.Value.Url.Should().Be($"/api/v1/public/landing-images/{DealerId}/{imageId}.png");
         // Security review (sfc A5.1): a successful confirm now ALWAYS deletes the mutable upload-
         // staging key after copying its validated bytes to the immutable "landing-confirmed/" key —
         // this is the TOCTOU fix, not a failure signal.
@@ -127,7 +126,7 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         // a renamed .exe claiming to be a .jpg must not pass.
         var storage = ArrangeStorage(DealerId, imageId, "jpg", Exe);
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(DealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(DealerId).Object);
 
         var command = new ConfirmLandingImageUploadCommand(imageId, "evil.jpg", "image/jpeg", 2048);
         var result = await handler.Handle(command, CancellationToken.None);
@@ -144,7 +143,7 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         var imageId = Guid.NewGuid();
         var storage = ArrangeStorage(DealerId, imageId, "png", Png);
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(DealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(DealerId).Object);
 
         long oversized = Application.Dealers.LandingImages.LandingImageUploadConstraints.MaxUploadSizeBytes + 1024;
         var command = new ConfirmLandingImageUploadCommand(imageId, "huge.png", "image/png", oversized);
@@ -170,7 +169,7 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         // own tenant (landing/{otherDealerId}/{imageId}.png), which was never stored — it can never
         // "find" DealerA's object no matter what the client claims.
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(otherDealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(otherDealerId).Object);
 
         var command = new ConfirmLandingImageUploadCommand(imageId, "banner.png", "image/png", 2048);
         var result = await handler.Handle(command, CancellationToken.None);
@@ -193,7 +192,7 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         // Claims a small, well-within-limit size, but the object actually stored is oversized.
         var storage = ArrangeStorage(DealerId, imageId, "png", Png, actualSize: actualOversizedBytes);
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(DealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(DealerId).Object);
 
         var command = new ConfirmLandingImageUploadCommand(imageId, "sneaky.png", "image/png", 2048);
         var result = await handler.Handle(command, CancellationToken.None);
@@ -211,7 +210,7 @@ public class ConfirmLandingImageUploadCommandHandlerTests
         // Nothing was ever PUT to the presigned URL — GetObjectSizeAsync correctly returns null.
         var storage = ArrangeStorage(DealerId, imageId, "png", head: null, actualSize: null);
         var handler = new ConfirmLandingImageUploadCommandHandler(
-            storage.Object, MockTenant(DealerId).Object, new FakeDateTimeProvider());
+            storage.Object, MockTenant(DealerId).Object);
 
         var command = new ConfirmLandingImageUploadCommand(imageId, "ghost.png", "image/png", 2048);
         var result = await handler.Handle(command, CancellationToken.None);

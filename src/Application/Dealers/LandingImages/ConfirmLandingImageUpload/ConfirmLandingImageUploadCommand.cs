@@ -11,5 +11,4 @@ public sealed record ConfirmLandingImageUploadCommand(
 /// <summary>Confirmed landing image: a presigned, time-limited read URL (same shape as <c>CarImageDto</c>).</summary>
 public sealed record LandingImageDto(
     Guid ImageId,
-    string Url,
-    DateTime ExpiresAtUtc);
+    string Url);
