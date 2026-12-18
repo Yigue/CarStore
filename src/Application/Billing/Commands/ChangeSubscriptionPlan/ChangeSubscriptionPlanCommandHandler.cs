@@ -4,7 +4,6 @@ using Application.Abstractions.Messaging;
 using Application.Abstractions.Tenancy;
 using Application.Billing.Entitlements;
 using Domain.Billing;
-using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Application.Billing.Commands.ChangeSubscriptionPlan;
@@ -22,6 +21,7 @@ namespace Application.Billing.Commands.ChangeSubscriptionPlan;
 /// </summary>
 internal sealed class ChangeSubscriptionPlanCommandHandler(
     IApplicationDbContext context,
+    IDealerSubscriptionRepository subscriptionRepository,
     ICurrentTenantService tenantService,
     IPlanCatalog planCatalog,
     IEntitlementService entitlementService,
@@ -48,8 +48,7 @@ internal sealed class ChangeSubscriptionPlanCommandHandler(
             return Result.Failure<ChangeSubscriptionPlanResponse>(DealerSubscriptionErrors.IntervalUnavailable);
         }
 
-        DealerSubscription? subscription = await context.DealerSubscriptions
-            .FirstOrDefaultAsync(s => s.DealerId == dealerId, cancellationToken);
+        DealerSubscription? subscription = await subscriptionRepository.GetByDealerIdAsync(dealerId, cancellationToken);
 
         if (subscription is null ||
             string.IsNullOrWhiteSpace(subscription.StripeSubscriptionId) ||
@@ -81,6 +80,7 @@ internal sealed class ChangeSubscriptionPlanCommandHandler(
         await subscriptionGateway.ChangePlanAsync(subscription.StripeSubscriptionId, priceId, planCode, cancellationToken);
 
         subscription.ChangePlan(planCode, priceId);
+        subscriptionRepository.Update(subscription);
         await context.SaveChangesAsync(cancellationToken);
 
         return new ChangeSubscriptionPlanResponse(planCode, command.Interval);

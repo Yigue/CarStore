@@ -62,6 +62,7 @@ public class ChangeSubscriptionPlanCommandHandlerTests
 
     private ChangeSubscriptionPlanCommandHandler Handler(TestApplicationDbContext context, bool hasTenant = true) =>
         new(context,
+            new InMemorySubscriptionRepository(context),
             Mock.Of<ICurrentTenantService>(t => t.DealerId == _dealerId && t.HasTenant == hasTenant),
             _catalog.Object,
             _entitlements.Object,
@@ -164,5 +165,21 @@ public class ChangeSubscriptionPlanCommandHandlerTests
             new ChangeSubscriptionPlanCommand("profesional", BillingInterval.Monthly), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
+    }
+
+    /// <summary>Stands in for the repository the handler now depends on; it reads the same context the test seeded.</summary>
+    private sealed class InMemorySubscriptionRepository(TestApplicationDbContext context) : IDealerSubscriptionRepository
+    {
+        public Task<DealerSubscription?> GetByDealerIdAsync(Guid dealerId, CancellationToken ct = default) =>
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+                context.DealerSubscriptions, s => s.DealerId == dealerId, ct);
+
+        public Task<DealerSubscription?> GetByStripeCustomerIdAsync(string stripeCustomerId, CancellationToken ct = default) =>
+            Task.FromResult<DealerSubscription?>(null);
+
+        public Task AddAsync(DealerSubscription subscription, CancellationToken ct = default) =>
+            context.DealerSubscriptions.AddAsync(subscription, ct).AsTask();
+
+        public void Update(DealerSubscription subscription) => context.DealerSubscriptions.Update(subscription);
     }
 }
