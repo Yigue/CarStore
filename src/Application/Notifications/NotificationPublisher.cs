@@ -9,7 +9,7 @@ namespace Application.Notifications;
 /// outbox and webhook jobs, which redeliver, and a duplicate bell entry reads as a real second event.
 /// Does not save: the caller owns the unit of work.
 /// </summary>
-internal sealed class NotificationPublisher(IApplicationDbContext context)
+public sealed class NotificationPublisher(IApplicationDbContext context)
 {
     public async Task<bool> PublishAsync(
         Guid dealerId,

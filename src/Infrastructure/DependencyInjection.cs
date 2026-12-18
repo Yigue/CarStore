@@ -702,6 +702,17 @@ public static class DependencyInjection
                             schedule.WithIntervalInSeconds(10)
                                 .RepeatForever()));
 
+            // saas-v2 F4.5: trial activation emails (days 1, 3, 7) for dealers with incomplete onboarding. Hourly, idempotent per day.
+            var trialActivationKey = new JobKey(nameof(TrialActivationEmailsJob));
+            configure
+                .AddJob<TrialActivationEmailsJob>(opts => opts.WithIdentity(trialActivationKey).StoreDurably())
+                .AddTrigger(trigger =>
+                    trigger.ForJob(trialActivationKey)
+                        .WithIdentity($"{trialActivationKey.Name}-trigger")
+                        .WithSimpleSchedule(schedule =>
+                            schedule.WithIntervalInHours(1)
+                                .RepeatForever()));
+
             // Job 5: Lost-lead re-engagement (disabled by default — Crm:Reengagement:Enabled).
             var reengagementJobKey = new JobKey(nameof(LeadReengagementJob));
             configure

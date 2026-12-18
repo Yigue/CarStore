@@ -97,4 +97,5 @@ public static class NotificationKinds
     public const string LeadAssigned = "lead.assigned";
     public const string PaymentFailed = "billing.payment_failed";
     public const string TrialEnding = "billing.trial_ending";
+    public const string TrialActivation = "trial.activation";
 }
