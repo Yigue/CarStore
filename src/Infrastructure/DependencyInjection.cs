@@ -550,6 +550,8 @@ public static class DependencyInjection
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
+                // saas-v2 F7.6: outbox and webhook pipeline instruments.
+                .AddMeter(Observability.CarStoreMetrics.MeterName)
                 .AddOtlpExporter())
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation()

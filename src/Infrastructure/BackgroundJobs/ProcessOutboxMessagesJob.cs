@@ -1,6 +1,8 @@
 using System.Data;
 using Application.Abstractions.Data;
 using Domain.Shared;
+using Infrastructure.Observability;
+using System.Diagnostics;
 using Domain.Webhooks;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +63,7 @@ public class ProcessOutboxMessagesJob(
         // schedulers racing against the same Postgres (e.g. the blue/green overlap window during
         // a deploy) can never read and process the same outbox message twice.
         DateTime claimedAtUtc = DateTime.UtcNow;
+        var batchTimer = Stopwatch.StartNew();
         List<OutboxMessage> messages = await dbContext
             .OutboxMessages
             .FromSqlInterpolated($@"
@@ -80,6 +83,8 @@ public class ProcessOutboxMessagesJob(
         {
             return;
         }
+
+        CarStoreMetrics.OutboxBatchSize.Record(messages.Count);
 
         foreach (OutboxMessage outboxMessage in messages)
         {
@@ -113,6 +118,7 @@ public class ProcessOutboxMessagesJob(
 
                     outboxMessage.Error = $"Unknown event type: {outboxMessage.Type}";
                     await dbContext.SaveChangesAsync(context.CancellationToken);
+                    CarStoreMetrics.OutboxMessages.Add(1, new KeyValuePair<string, object?>("result", "skipped"));
                     continue;
                 }
 
@@ -131,6 +137,7 @@ public class ProcessOutboxMessagesJob(
 
                     outboxMessage.Error = $"Deserialization returned null for type: {outboxMessage.Type}";
                     await dbContext.SaveChangesAsync(context.CancellationToken);
+                    CarStoreMetrics.OutboxMessages.Add(1, new KeyValuePair<string, object?>("result", "skipped"));
                     continue;
                 }
 
@@ -159,9 +166,11 @@ public class ProcessOutboxMessagesJob(
                 // persists this message's own WebhookDeliveries (and any handler side effects on the
                 // same tracked DbContext), right away, not batched with the rest.
                 await dbContext.SaveChangesAsync(context.CancellationToken);
+                CarStoreMetrics.OutboxMessages.Add(1, new KeyValuePair<string, object?>("result", "processed"));
             }
             catch (Exception ex)
             {
+                CarStoreMetrics.OutboxMessages.Add(1, new KeyValuePair<string, object?>("result", "failed"));
                 // The claim committed on its own, as a standalone statement — undo it immediately and
                 // on its own too, with CancellationToken.None so a cancelling host still gets it
                 // recorded, instead of leaving the message permanently marked processed.
@@ -196,6 +205,8 @@ public class ProcessOutboxMessagesJob(
                 efContext.Entry(outboxMessage).State = EntityState.Unchanged;
             }
         }
+
+        CarStoreMetrics.OutboxBatchDuration.Record(batchTimer.Elapsed.TotalSeconds);
     }
 
     /// <remarks>internal (not private) so ApplicationTests (Infrastructure InternalsVisibleTo target)

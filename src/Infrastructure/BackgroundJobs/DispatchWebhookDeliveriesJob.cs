@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Application.Abstractions.Data;
 using Application.Abstractions.Webhooks;
 using Domain.Webhooks;
+using Infrastructure.Observability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Quartz;
@@ -33,6 +35,7 @@ public sealed class DispatchWebhookDeliveriesJob(
     public async Task Execute(IJobExecutionContext context)
     {
         DateTime now = dateTimeProvider.UtcNow;
+        var batchTimer = Stopwatch.StartNew();
 
         // spr PR 5.1 (OPS-07): evaluated the same atomic-claim defense-in-depth used in
         // ProcessOutboxMessagesJob (FOR UPDATE SKIP LOCKED via raw SQL) for this job too, since
@@ -56,6 +59,8 @@ public sealed class DispatchWebhookDeliveriesJob(
             return;
         }
 
+        CarStoreMetrics.WebhookBatchSize.Record(dueDeliveries.Count);
+
         List<Guid> subscriptionIds = dueDeliveries.Select(d => d.SubscriptionId).Distinct().ToList();
         Dictionary<Guid, WebhookSubscription> subscriptionsById = (await dbContext.WebhookSubscriptions
                 .IgnoreQueryFilters()
@@ -72,19 +77,38 @@ public sealed class DispatchWebhookDeliveriesJob(
                 // Subscription was deleted after the delivery was enqueued — dead-letter it,
                 // there is nowhere left to send it.
                 delivery.RecordFailure(dateTimeProvider.UtcNow, statusCode: null, "Subscription no longer exists");
+                RecordOutcome(delivery);
                 continue;
             }
 
             if (!subscription.IsActive)
             {
                 delivery.RecordFailure(dateTimeProvider.UtcNow, statusCode: null, "Subscription is inactive");
+                RecordOutcome(delivery);
                 continue;
             }
 
             await SendAsync(httpClient, subscription, delivery, context.CancellationToken);
+            RecordOutcome(delivery);
         }
 
         await dbContext.SaveChangesAsync(context.CancellationToken);
+        CarStoreMetrics.WebhookBatchDuration.Record(batchTimer.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>F7.6: the state a delivery is in after one attempt tells us what happened.</summary>
+    private static void RecordOutcome(WebhookDelivery delivery)
+    {
+        WebhookDeliveryResultKind kind = delivery.Status switch
+        {
+            WebhookDeliveryStatus.Delivered => WebhookDeliveryResultKind.Delivered,
+            WebhookDeliveryStatus.DeadLettered => WebhookDeliveryResultKind.DeadLettered,
+            _ => WebhookDeliveryResultKind.Retry,
+        };
+
+        CarStoreMetrics.WebhookDeliveries.Add(
+            1,
+            new KeyValuePair<string, object?>("result", CarStoreMetrics.ResultFor(kind)));
     }
 
     private async Task SendAsync(
