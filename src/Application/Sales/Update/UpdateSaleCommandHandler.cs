@@ -4,6 +4,7 @@ using Application.Abstractions.Messaging;
 using Application.Abstractions.Tenancy;
 using Application.Common;
 using Domain.Cars;
+using Domain.Clients;
 using Domain.Sales;
 using Domain.Sales.Attributes;
 using Microsoft.EntityFrameworkCore;
@@ -57,6 +58,18 @@ internal sealed class UpdateSaleCommandHandler(
                     command.PaymentMethod,
                     contractNumber,
                     comments);
+
+                Result pendingBilling = await ApplyClientBillingDataAsync(sale, command, requireForCompletion: false, cancellationToken);
+                if (pendingBilling.IsFailure)
+                {
+                    return Result.Failure<Guid>(pendingBilling.Error);
+                }
+
+                Result pendingDetails = ApplyCommercialDetails(sale, command);
+                if (pendingDetails.IsFailure)
+                {
+                    return Result.Failure<Guid>(pendingDetails.Error);
+                }
                 break;
 
             case SaleStatus.Completed:
@@ -71,6 +84,21 @@ internal sealed class UpdateSaleCommandHandler(
                     command.PaymentMethod,
                     contractNumber,
                     comments);
+
+                // Validate the payment plan before completing: a sale whose parts do not add up
+                // must not reach the completed state (the domain check runs against the new price).
+                Result completedBilling = await ApplyClientBillingDataAsync(sale, command, requireForCompletion: true, cancellationToken);
+                if (completedBilling.IsFailure)
+                {
+                    return Result.Failure<Guid>(completedBilling.Error);
+                }
+
+                Result completedDetails = ApplyCommercialDetails(sale, command);
+                if (completedDetails.IsFailure)
+                {
+                    return Result.Failure<Guid>(completedDetails.Error);
+                }
+
                 sale.Complete();
 
                 // CAT-01: same transaction as the completion, for the same reason as
@@ -95,6 +123,82 @@ internal sealed class UpdateSaleCommandHandler(
         await context.SaveChangesAsync(cancellationToken);
 
         return Result.Success(sale.Id);
+    }
+
+    /// <summary>
+    /// F7.3: completes the client's billing identity, additively and exactly like CreateSale does.
+    /// A client who already carries a real DNI and address keeps them. Completing a sale requires
+    /// them, so a sale cannot be invoiced to a prospect with a placeholder identity.
+    /// </summary>
+    private async Task<Result> ApplyClientBillingDataAsync(
+        Sale sale,
+        UpdateSaleCommand command,
+        bool requireForCompletion,
+        CancellationToken cancellationToken)
+    {
+        bool provided = !string.IsNullOrWhiteSpace(command.ClientDni) && !string.IsNullOrWhiteSpace(command.ClientAddress);
+
+        Client? client = await context.Clients
+            .IgnoreQueryFiltersForTenant(tenantService)
+            .FirstOrDefaultAsync(c => c.Id == sale.ClientId, cancellationToken);
+
+        if (client is null || client.HasBillingData)
+        {
+            return Result.Success();
+        }
+
+        if (!provided)
+        {
+            return requireForCompletion
+                ? Result.Failure(SalesErrors.ClientDataIncomplete(client.Id))
+                : Result.Success();
+        }
+
+        return client.CompleteBillingData(command.ClientDni!, command.ClientAddress!, dateTimeProvider.UtcNow);
+    }
+
+    /// <summary>
+    /// F7.3: applies the payment plan and paperwork numbers. Every field is optional: a null keeps
+    /// the sale's current value. The payment plan is re-validated whenever it is being edited or
+    /// already exists, because the price may have changed underneath it.
+    /// </summary>
+    private static Result ApplyCommercialDetails(Sale sale, UpdateSaleCommand command)
+    {
+        bool editingTerms = command.DownPayment.HasValue
+            || command.TradeInCarId.HasValue
+            || command.TradeInValue.HasValue
+            || command.FinancedAmount.HasValue
+            || command.InstallmentCount.HasValue
+            || command.InstallmentAmount.HasValue
+            || command.FinancingEntity is not null;
+        bool hasExistingTerms = sale.DownPayment is not null
+            || sale.FinancedAmount is not null
+            || sale.TradeInValue is not null;
+
+        if (editingTerms || hasExistingTerms)
+        {
+            Result terms = sale.SetPaymentTerms(
+                command.DownPayment ?? sale.DownPayment?.Amount,
+                command.TradeInCarId ?? sale.TradeInCarId,
+                command.TradeInValue ?? sale.TradeInValue?.Amount,
+                command.FinancedAmount ?? sale.FinancedAmount?.Amount,
+                command.InstallmentCount ?? sale.InstallmentCount,
+                command.InstallmentAmount ?? sale.InstallmentAmount?.Amount,
+                command.FinancingEntity ?? sale.FinancingEntity);
+
+            if (terms.IsFailure)
+            {
+                return terms;
+            }
+        }
+
+        sale.SetLegalDocuments(
+            command.InvoiceNumber ?? sale.InvoiceNumber,
+            command.TransferFormNumber ?? sale.TransferFormNumber,
+            command.RegistrationNumber ?? sale.RegistrationNumber,
+            command.DeliveryDate ?? sale.DeliveryDate);
+
+        return Result.Success();
     }
 
     private async Task SyncCarWithCompletedSaleAsync(Guid carId, CancellationToken cancellationToken)
