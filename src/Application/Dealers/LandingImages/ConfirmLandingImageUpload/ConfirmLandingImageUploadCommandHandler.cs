@@ -2,6 +2,7 @@ using Application.Abstractions.Messaging;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Tenancy;
 using Application.Common.Files;
+using Application.Dealers.LandingImages;
 using SharedKernel;
 
 namespace Application.Dealers.LandingImages.ConfirmLandingImageUpload;
@@ -25,12 +26,9 @@ namespace Application.Dealers.LandingImages.ConfirmLandingImageUpload;
 /// </summary>
 internal sealed class ConfirmLandingImageUploadCommandHandler(
     IStorageService storage,
-    ICurrentTenantService tenant,
-    IDateTimeProvider dateTimeProvider)
+    ICurrentTenantService tenant)
     : ICommandHandler<ConfirmLandingImageUploadCommand, LandingImageDto>
 {
-    private static readonly TimeSpan ReadTtl = TimeSpan.FromMinutes(15);
-
     public async Task<Result<LandingImageDto>> Handle(
         ConfirmLandingImageUploadCommand command,
         CancellationToken cancellationToken)
@@ -94,7 +92,8 @@ internal sealed class ConfirmLandingImageUploadCommandHandler(
         // the validated bytes to a key under a DIFFERENT prefix that no presigned POST was ever
         // issued for, then destroy the original (still-writable) upload key so it can no longer be
         // served even if something does manage to write to it again.
-        string confirmedKey = $"landing-confirmed/{tenant.DealerId}/{command.ImageId}.{ext}";
+        string fileName = LandingImagePaths.FileNameFor(command.ImageId, command.FileName);
+        string confirmedKey = LandingImagePaths.ConfirmedKey(tenant.DealerId, fileName);
         await using (Stream? validated = await storage.OpenReadAsync(objectKey, cancellationToken))
         {
             if (validated is null)
@@ -108,11 +107,9 @@ internal sealed class ConfirmLandingImageUploadCommandHandler(
 
         await storage.DeleteFileAsync(objectKey, cancellationToken);
 
-        Uri url = await storage.GetPresignedUrlAsync(confirmedKey, ReadTtl, cancellationToken);
-
+        // Stable route, never a presigned URL: those expire and would break saved landing configs.
         return Result.Success(new LandingImageDto(
             command.ImageId,
-            url.ToString(),
-            dateTimeProvider.UtcNow.Add(ReadTtl)));
+            LandingImagePaths.PublicRoute(tenant.DealerId, fileName)));
     }
 }
