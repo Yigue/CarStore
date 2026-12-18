@@ -69,6 +69,8 @@ public interface IApplicationDbContext
     DbSet<Domain.Branches.UserBranch> UserBranches { get; }
     DbSet<Domain.Notifications.Notification> Notifications { get; }
     DbSet<Domain.Notifications.NotificationRead> NotificationReads { get; }
+    /// <summary>F6.2: dealer-granted, time-limited read-only support access.</summary>
+    DbSet<Domain.Users.SupportAccessGrant> SupportAccessGrants { get; }
     DbSet<Domain.Marketing.Subscriber> Subscribers { get; }
     DbSet<Domain.Integrations.DealerIntegration> DealerIntegrations { get; }
     DbSet<Domain.Integrations.IntegrationCommand> IntegrationCommands { get; }
