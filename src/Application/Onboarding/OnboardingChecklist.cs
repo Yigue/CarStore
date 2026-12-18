@@ -52,36 +52,10 @@ internal sealed class GetOnboardingChecklistQueryHandler(
 
         Guid dealerId = tenant.DealerId;
 
-        var settings = await context.DealerSettings
-            .Where(s => s.DealerId == dealerId)
-            .Select(s => new { s.LogoUrl, s.OnboardingPublicSiteVisitedAtUtc, s.OnboardingDismissedAtUtc })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (settings is null)
-            return Result.Failure<OnboardingChecklistResponse>(DealerSettingsErrors.NotFound);
-
-        // Through Cars (not CarImages): EF cannot translate the image's own DealerId alongside the Car query filter.
-        bool carWithPhotos = await context.Cars
-            .AnyAsync(c => c.DealerId == dealerId && c.Images.Any(), cancellationToken);
-
-        bool invited = await context.Users.CountAsync(u => u.DealerId == dealerId, cancellationToken) > 1
-            || await context.UserActionTokens.AnyAsync(
-                t => t.DealerId == dealerId && t.Purpose == UserActionPurpose.Invitation, cancellationToken);
-
-        bool integration = await context.DealerIntegrations
-                               .AnyAsync(i => i.DealerId == dealerId && i.Status == IntegrationStatus.Connected, cancellationToken)
-                           || await context.WebhookSubscriptions.AnyAsync(w => w.DealerId == dealerId, cancellationToken);
-
-        var steps = new List<OnboardingStepDto>
-        {
-            new(OnboardingSteps.Branding, !string.IsNullOrWhiteSpace(settings.LogoUrl)),
-            new(OnboardingSteps.FirstCarWithPhotos, carWithPhotos),
-            new(OnboardingSteps.InviteUser, invited),
-            new(OnboardingSteps.ConnectIntegration, integration),
-            new(OnboardingSteps.VisitPublicSite, settings.OnboardingPublicSiteVisitedAtUtc is not null),
-        };
-
-        int done = steps.Count(s => s.Done);
-        return new OnboardingChecklistResponse(steps, done, steps.Count, done == steps.Count, settings.OnboardingDismissedAtUtc is not null);
+        OnboardingChecklistResponse? checklist = await OnboardingProgress.ComputeAsync(context, dealerId, cancellationToken);
+        return checklist is null
+            ? Result.Failure<OnboardingChecklistResponse>(DealerSettingsErrors.NotFound)
+            : checklist;
     }
 }
 

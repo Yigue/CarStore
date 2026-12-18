@@ -26,6 +26,8 @@ public class IgnoreQueryFiltersAllowListTests
         "Platform/",
         // saas-v2 F4.2: the publisher dedupes per dealer and billing events resolve the dealer from the provider customer, outside a tenant context.
         "Notifications/",
+        // saas-v2 F4.5: the activation job computes a dealer's progress with no tenant; every query filters by dealerId explicitly.
+        "Onboarding/OnboardingProgress.cs",
         // Anonymous / pre-tenant flows: there is no tenant to filter by yet.
         "Users/Login/",
         "Users/Register/",
