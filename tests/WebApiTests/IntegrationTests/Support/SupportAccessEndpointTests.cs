@@ -58,4 +58,16 @@ public class SupportAccessEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+    [Fact]
+    public async Task PlatformDealerHistory_RequiresLiveSupportConsent()
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        var client = factory.CreateClient();
+        IntegrationTestHelpers.SetAuthToken(client, await IntegrationTestHelpers.GetSuperAdminTokenAsync(factory));
+
+        // No grant exists for this dealer: the super-admin cannot read its history.
+        var blocked = await client.GetAsync($"/api/v1/platform/audit-logs?dealerId={Guid.NewGuid()}");
+        blocked.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
 }

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Application.Platform.AuditLogs.GetPlatformAuditLogs;
 using Domain.Platform;
+using Domain.Users;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using FluentAssertions;
@@ -11,6 +12,8 @@ namespace Application.UnitTests.Platform.AuditLogs;
 
 public class GetPlatformAuditLogsQueryHandlerTests
 {
+    private static readonly FakeDateTimeProvider Clock = new() { UtcNow = new DateTime(2026, 12, 20, 12, 0, 0) };
+
     private static TestApplicationDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<TestApplicationDbContext>()
@@ -34,7 +37,7 @@ public class GetPlatformAuditLogsQueryHandlerTests
         context.PlatformAuditLogs.AddRange(e1, e2);
         await context.SaveChangesAsync();
 
-        var handler = new GetPlatformAuditLogsQueryHandler(context);
+        var handler = new GetPlatformAuditLogsQueryHandler(context, Clock);
         var result = await handler.Handle(new GetPlatformAuditLogsQuery(), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -61,7 +64,11 @@ public class GetPlatformAuditLogsQueryHandlerTests
         context.PlatformAuditLogs.AddRange(e1, e2);
         await context.SaveChangesAsync();
 
-        var handler = new GetPlatformAuditLogsQueryHandler(context);
+        context.SupportAccessGrants.Add(SupportAccessGrant.Grant(
+            dealer1, Guid.NewGuid(), "CarStore soporte", 24, "Revisión", Clock.UtcNow));
+        await context.SaveChangesAsync();
+
+        var handler = new GetPlatformAuditLogsQueryHandler(context, Clock);
 
         var resDealer1 = await handler.Handle(new GetPlatformAuditLogsQuery(DealerId: dealer1), CancellationToken.None);
         resDealer1.Value.Items.Should().ContainSingle().Which.DealerId.Should().Be(dealer1);
@@ -71,15 +78,45 @@ public class GetPlatformAuditLogsQueryHandlerTests
     }
 
     [Fact]
-    public async Task Handler_ReturnsEmptyPage_NotNotFound()
+    public async Task Handler_DealerHistory_RequiresLiveConsent()
     {
         using var context = CreateContext();
-        var handler = new GetPlatformAuditLogsQueryHandler(context);
+        var dealerId = Guid.NewGuid();
+        var handler = new GetPlatformAuditLogsQueryHandler(context, Clock);
 
-        var result = await handler.Handle(new GetPlatformAuditLogsQuery(DealerId: Guid.NewGuid()), CancellationToken.None);
+        var result = await handler.Handle(new GetPlatformAuditLogsQuery(DealerId: dealerId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("SupportAccess.ConsentRequired");
+    }
+
+    [Fact]
+    public async Task Handler_DealerHistory_IgnoresRevokedOrExpiredGrants()
+    {
+        using var context = CreateContext();
+        var dealerId = Guid.NewGuid();
+        var expired = SupportAccessGrant.Grant(dealerId, Guid.NewGuid(), "CarStore soporte", 1, "Vieja", Clock.UtcNow.AddDays(-2));
+        var revoked = SupportAccessGrant.Grant(dealerId, Guid.NewGuid(), "CarStore soporte", 24, "Revocada", Clock.UtcNow);
+        revoked.Revoke(Guid.NewGuid(), Clock.UtcNow);
+        context.SupportAccessGrants.AddRange(expired, revoked);
+        await context.SaveChangesAsync();
+
+        var handler = new GetPlatformAuditLogsQueryHandler(context, Clock);
+        var result = await handler.Handle(new GetPlatformAuditLogsQuery(DealerId: dealerId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("SupportAccess.ConsentRequired");
+    }
+
+    [Fact]
+    public async Task Handler_WithoutDealerFilter_DoesNotRequireConsent()
+    {
+        using var context = CreateContext();
+        var handler = new GetPlatformAuditLogsQueryHandler(context, Clock);
+
+        var result = await handler.Handle(new GetPlatformAuditLogsQuery(), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Items.Should().BeEmpty();
-        result.Value.TotalCount.Should().Be(0);
     }
 }

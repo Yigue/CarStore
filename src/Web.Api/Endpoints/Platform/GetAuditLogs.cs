@@ -50,6 +50,8 @@ internal sealed class GetAuditLogs : IEndpoint
         .WithName("GetPlatformAuditLogs")
         .Produces<PaginatedResult<PlatformAuditLogResponse>>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest)
+        // F6.2: reading one dealer's history requires that dealer's live support consent.
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
     }
 }

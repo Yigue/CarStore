@@ -4,13 +4,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Support.SupportAccess;
 using Domain.Platform;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Application.Platform.AuditLogs.GetPlatformAuditLogs;
 
-internal sealed class GetPlatformAuditLogsQueryHandler(IApplicationDbContext context)
+internal sealed class GetPlatformAuditLogsQueryHandler(
+    IApplicationDbContext context,
+    IDateTimeProvider dateTimeProvider)
     : IQueryHandler<GetPlatformAuditLogsQuery, PaginatedResult<PlatformAuditLogResponse>>
 {
     public async Task<Result<PaginatedResult<PlatformAuditLogResponse>>> Handle(
@@ -21,7 +24,18 @@ internal sealed class GetPlatformAuditLogsQueryHandler(IApplicationDbContext con
 
         if (request.DealerId.HasValue)
         {
-            query = query.Where(l => l.DealerId == request.DealerId.Value);
+            // F6.2: a dealer's history is only readable while the dealer has granted live support access.
+            DateTime now = dateTimeProvider.UtcNow;
+            Guid dealerId = request.DealerId.Value;
+            bool consented = await context.SupportAccessGrants
+                .AnyAsync(g => g.DealerId == dealerId && g.RevokedAtUtc == null && g.ExpiresAtUtc > now, cancellationToken);
+
+            if (!consented)
+            {
+                return Result.Failure<PaginatedResult<PlatformAuditLogResponse>>(SupportAccessErrors.ConsentRequired);
+            }
+
+            query = query.Where(l => l.DealerId == dealerId);
         }
 
         if (!string.IsNullOrWhiteSpace(request.Action) &&
