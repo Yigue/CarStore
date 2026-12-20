@@ -2,6 +2,7 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Billing;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Billing.Commands.CreateCheckoutSession;
 using Application.Abstractions.TenantUrl;
 using Domain.Billing;
 using Domain.DealerSettings;
@@ -51,7 +52,9 @@ internal sealed class ProvisionDealerCommandHandler(
     /// hardcoded "carstore.com" behavior; production DI always supplies the real
     /// <c>ConfigurationTenantUrlBuilder</c> (config-driven, see <c>Frontend:TenantUrlTemplate</c>/<c>Frontend:BaseUrl</c>).
     /// </summary>
-    ITenantUrlBuilder? tenantUrlBuilder = null)
+    ITenantUrlBuilder? tenantUrlBuilder = null,
+    /// <summary>saas-v2 F2.4: routes the first checkout to the payment method the dealer picked. Null → Stripe only.</summary>
+    ISubscriptionGatewayResolver? gatewayResolver = null)
     : ICommandHandler<ProvisionDealerCommand, ProvisionDealerResponse>
 {
     private static readonly ITenantUrlBuilder FallbackTenantUrlBuilder = new DefaultTenantUrlBuilder();
@@ -62,6 +65,12 @@ internal sealed class ProvisionDealerCommandHandler(
         ProvisionDealerCommand command,
         CancellationToken cancellationToken)
     {
+        // saas-v2 F2.4: refuse a payment method this deployment cannot charge through — before any write.
+        if (gatewayResolver is not null && !gatewayResolver.IsAvailable(command.Provider))
+        {
+            return Result.Failure<ProvisionDealerResponse>(CheckoutErrors.ProviderUnavailable);
+        }
+
         // RN-016: the admin must have accepted the currently published T&C version.
         Result termsCheck = legalRecorder.EnsureCurrentVersion(command.AcceptedTermsVersion);
         if (termsCheck.IsFailure)
@@ -192,7 +201,10 @@ internal sealed class ProvisionDealerCommandHandler(
         string? checkoutUrl = null;
         try
         {
-            checkoutUrl = await subscriptionGateway.CreateCheckoutSessionAsync(
+            ISubscriptionGateway checkoutGateway = gatewayResolver is null
+                ? subscriptionGateway
+                : gatewayResolver.For(command.Provider);
+            checkoutUrl = await checkoutGateway.CreateCheckoutSessionAsync(
                 dealerId,
                 command.AdminEmail,
                 planCode,

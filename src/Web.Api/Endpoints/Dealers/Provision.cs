@@ -29,7 +29,9 @@ internal sealed class Provision : IEndpoint
         /// <summary>saas-v2 F1: plan picked on the pricing page. Null → the default plan.</summary>
         string? PlanCode = null,
         /// <summary>saas-v2 F1 (D2): <c>"monthly"</c> (default) or <c>"annual"</c>.</summary>
-        string? BillingInterval = null) : IHasCaptchaToken;
+        string? BillingInterval = null,
+        /// <summary>saas-v2 F2.4: <c>"stripe"</c> (default) or <c>"mercadopago"</c>.</summary>
+        string? Provider = null) : IHasCaptchaToken;
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
@@ -47,6 +49,14 @@ internal sealed class Provision : IEndpoint
                 });
             }
 
+            if (!BillingProviders.TryParse(request.Provider, out var provider))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["provider"] = ["El medio de pago debe ser 'stripe' o 'mercadopago'."]
+                });
+            }
+
             var command = new ProvisionDealerCommand(
                 DealerName: request.DealerName,
                 Subdomain: request.Subdomain,
@@ -59,7 +69,8 @@ internal sealed class Provision : IEndpoint
                 AcceptanceUserAgent: httpContext.Request.Headers.UserAgent.ToString(),
                 PlanCode: string.IsNullOrWhiteSpace(request.PlanCode) ? null : request.PlanCode.Trim().ToLowerInvariant(),
                 CaptchaToken: request.CaptchaToken,
-                Interval: interval);
+                Interval: interval,
+                Provider: provider);
 
             Result<ProvisionDealerResponse> result = await sender.Send(command, cancellationToken);
 
