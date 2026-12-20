@@ -169,6 +169,9 @@ internal sealed class ApplyBillingEventCommandHandler : ICommandHandler<ApplyBil
         }
 
         _repository.Update(subscription);
+
+        // saas-v2 F2.5: one accepted payment → one fiscal invoice request (handlers do no I/O with the provider).
+        await _publisher.Publish(e, ct);
     }
 
     private async Task ApplyPaymentFailed(PaymentFailed e, CancellationToken ct)

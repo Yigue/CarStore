@@ -45,6 +45,10 @@ internal sealed class QuestPdfRenderer : IDocumentRenderer
             (DocumentTemplate.QuoteProposal, _) => throw new ArgumentException(
                 $"'{nameof(DocumentTemplate.QuoteProposal)}' requires a '{nameof(QuoteProposalDocument)}' model.",
                 nameof(model)),
+            (DocumentTemplate.FiscalInvoice, FiscalInvoiceDocument fiscal) => RenderFiscalInvoice(fiscal),
+            (DocumentTemplate.FiscalInvoice, _) => throw new ArgumentException(
+                $"'{nameof(DocumentTemplate.FiscalInvoice)}' requires a '{nameof(FiscalInvoiceDocument)}' model.",
+                nameof(model)),
             _ => throw new NotSupportedException($"No QuestPDF layout registered for template '{template}'."),
         };
 
@@ -171,6 +175,50 @@ internal sealed class QuestPdfRenderer : IDocumentRenderer
                     column.Item().Text($"Nombre: {dataSheet.BuyerFullName}");
                     column.Item().Text($"DNI: {dataSheet.BuyerDni}");
                     column.Item().Text($"Domicilio: {dataSheet.BuyerAddress}");
+                });
+            });
+        }).GeneratePdf();
+
+    private static byte[] RenderFiscalInvoice(FiscalInvoiceDocument document) =>
+        QuestPDF.Fluent.Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(30);
+                page.DefaultTextStyle(style => style.FontSize(11));
+
+                page.Content().Column(column =>
+                {
+                    column.Spacing(6);
+                    string title = document.IsCreditNote ? "Nota de crédito" : "Factura";
+                    column.Item().Text($"{title} {document.DocumentType}".Trim()).FontSize(18).Bold();
+                    column.Item().Text($"Nº {document.Number}").FontSize(13).Bold();
+                    column.Item().Text($"Punto de venta: {document.PointOfSale:D4}");
+                    column.Item().Text($"Fecha de emisión: {document.IssuedAtUtc:yyyy-MM-dd}");
+                    if (!string.IsNullOrWhiteSpace(document.RelatedDocumentNumber))
+                    {
+                        column.Item().Text($"Comprobante asociado: {document.RelatedDocumentNumber}");
+                    }
+
+                    column.Item().PaddingTop(10).Text("Emisor").FontSize(13).Bold();
+                    column.Item().Text(document.IssuerName);
+                    if (!string.IsNullOrWhiteSpace(document.IssuerCuit))
+                    {
+                        column.Item().Text($"CUIT: {document.IssuerCuit}");
+                    }
+
+                    column.Item().PaddingTop(10).Text("Cliente").FontSize(13).Bold();
+                    column.Item().Text(document.CustomerName);
+
+                    column.Item().PaddingTop(10).Text("Detalle").FontSize(13).Bold();
+                    column.Item().Text(document.Description);
+                    column.Item().Text(
+                        $"Importe total: {document.AmountMinor / 100m:N2} {document.Currency}").FontSize(13).Bold();
+
+                    column.Item().PaddingTop(10).Text("Autorización").FontSize(13).Bold();
+                    column.Item().Text($"CAE: {document.Cae}");
+                    column.Item().Text($"Vencimiento CAE: {document.CaeDueDate:yyyy-MM-dd}");
                 });
             });
         }).GeneratePdf();

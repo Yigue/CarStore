@@ -37,6 +37,8 @@ using Stripe;
 using Application.Abstractions.Billing;
 using Infrastructure.Billing;
 using Infrastructure.Billing.MercadoPago;
+using Infrastructure.Fiscal;
+using Application.Abstractions.Fiscal;
 using Application.Abstractions.Security;
 using Infrastructure.Security;
 using Application.Abstractions.TenantUrl;
@@ -188,6 +190,24 @@ public static class DependencyInjection
         services.AddScoped<MercadoPagoBillingEventTranslator>();
     }
 
+    /// <summary>
+    /// saas-v2 F2.5: fiscal documents. The provider is chosen per resolution from <c>Fiscal:Provider</c>
+    /// (disabled by default), like Mercado Pago, so hosts and tests configure it through IOptions.
+    /// </summary>
+    private static void AddFiscal(IServiceCollection services)
+    {
+        services.AddOptions<FiscalOptions>().BindConfiguration(FiscalOptions.SectionName).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<FiscalOptions>, FiscalOptionsValidator>();
+        services.AddSingleton<SimulatedFiscalInvoiceIssuer>(sp =>
+            sp.GetRequiredService<IHostEnvironment>().IsProduction()
+                ? throw new InvalidOperationException("Fiscal:Provider 'simulated' must not be used in Production.")
+                : new SimulatedFiscalInvoiceIssuer(sp.GetRequiredService<IOptions<FiscalOptions>>()));
+        services.AddSingleton<IFiscalInvoiceIssuer>(sp =>
+            string.Equals(sp.GetRequiredService<IOptions<FiscalOptions>>().Value.Provider, FiscalOptions.Simulated, StringComparison.OrdinalIgnoreCase)
+                ? sp.GetRequiredService<SimulatedFiscalInvoiceIssuer>()
+                : new DisabledFiscalInvoiceIssuer());
+    }
+
     private static IServiceCollection AddBilling(this IServiceCollection services, IConfiguration configuration)
     {
         var stripe = services.AddOptions<StripeOptions>()
@@ -212,6 +232,7 @@ public static class DependencyInjection
         }
 
         AddMercadoPago(services, configuration);
+        AddFiscal(services);
 
         // saas-v2 F2.3: with Mercado Pago on, ISubscriptionGateway is a router over the per-provider gateways;
         // with it off (the default) the very same Stripe/NoOp instance is returned, behaviour unchanged.
@@ -768,6 +789,20 @@ public static class DependencyInjection
                             .WithIdentity($"{mpJobKey.Name}-trigger")
                             .WithSimpleSchedule(schedule =>
                                 schedule.WithIntervalInSeconds(5)
+                                    .RepeatForever()));
+            }
+
+            // Job 3c (saas-v2 F2.5): issue/retry fiscal documents (only when a fiscal provider is configured).
+            if (!string.Equals(configuration[$"{FiscalOptions.SectionName}:Provider"] ?? FiscalOptions.Disabled, FiscalOptions.Disabled, StringComparison.OrdinalIgnoreCase))
+            {
+                var fiscalJobKey = new JobKey(nameof(IssueFiscalDocumentsJob));
+                configure
+                    .AddJob<IssueFiscalDocumentsJob>(opts => opts.WithIdentity(fiscalJobKey).StoreDurably())
+                    .AddTrigger(trigger =>
+                        trigger.ForJob(fiscalJobKey)
+                            .WithIdentity($"{fiscalJobKey.Name}-trigger")
+                            .WithSimpleSchedule(schedule =>
+                                schedule.WithIntervalInSeconds(60)
                                     .RepeatForever()));
             }
 

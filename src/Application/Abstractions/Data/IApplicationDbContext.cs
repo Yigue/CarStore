@@ -53,6 +53,7 @@ public interface IApplicationDbContext
     DbSet<ProcessedStripeEvent> ProcessedStripeEvents { get; }
     DbSet<BillingReconciliationFlag> BillingReconciliationFlags { get; }
     DbSet<BillingRefundRecord> BillingRefundRecords { get; }
+    DbSet<FiscalInvoice> FiscalInvoices { get; }
     DbSet<SubscriptionCancellation> SubscriptionCancellations { get; }
     DbSet<WebhookSubscription> WebhookSubscriptions { get; }
     DbSet<WebhookDelivery> WebhookDeliveries { get; }

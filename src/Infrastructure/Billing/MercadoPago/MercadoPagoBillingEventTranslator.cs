@@ -134,7 +134,8 @@ public sealed class MercadoPagoBillingEventTranslator
         if (approved)
         {
             var (start, end) = Period(pre, anchor: payment.LastModified);
-            return new PaymentSucceeded(eventId, payment.LastModified, customerId, pre.Id, start, end);
+            return new PaymentSucceeded(eventId, payment.LastModified, customerId, pre.Id, start, end,
+                ToMinorUnits(payment.Amount), payment.CurrencyId.ToLowerInvariant(), payment.PaymentId ?? payment.Id);
         }
 
         return new PaymentFailed(eventId, payment.LastModified, customerId, pre.Id, Math.Max(1, payment.RetryAttempt));

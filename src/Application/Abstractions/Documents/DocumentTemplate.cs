@@ -25,4 +25,9 @@ public enum DocumentTemplate
     /// (see <c>SendQuoteCommandHandler</c>).
     /// </summary>
     QuoteProposal,
+    /// <summary>
+    /// saas-v2 F2.7: CarStore's own invoice / credit note to a dealer for its subscription
+    /// (<see cref="FiscalInvoiceDocument"/>), generated on demand from the stored fiscal document.
+    /// </summary>
+    FiscalInvoice,
 }

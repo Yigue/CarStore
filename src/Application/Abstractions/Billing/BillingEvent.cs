@@ -41,7 +41,12 @@ public sealed record PaymentSucceeded(
     string CustomerId,
     string SubscriptionId,
     DateTime PeriodStart,
-    DateTime PeriodEnd) : BillingEvent(ProviderEventId, OccurredAtUtc);
+    DateTime PeriodEnd,
+    /// <summary>saas-v2 F2.5: what was charged, in minor units (0 when the provider did not report it).</summary>
+    long AmountMinor = 0,
+    string Currency = "",
+    /// <summary>saas-v2 F2.5: provider reference of this payment (Stripe invoice id / MP payment id); fiscal key.</summary>
+    string? PaymentReference = null) : BillingEvent(ProviderEventId, OccurredAtUtc);
 
 public sealed record PaymentFailed(
     string ProviderEventId,
