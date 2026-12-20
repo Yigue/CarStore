@@ -19,4 +19,10 @@ public sealed class MercadoLibreOptions
 
     /// <summary>MercadoLibre's REST API — same host for OAuth token exchange and resource calls.</summary>
     public string ApiBaseUrl { get; set; } = "https://api.mercadolibre.com";
+
+    /// <summary>saas-v2 F3.2: consent screen (per country site; Argentina by default).</summary>
+    public string AuthorizationUrl { get; set; } = "https://auth.mercadolibre.com.ar/authorization";
+
+    /// <summary>saas-v2 F3.2: must match the redirect URI registered in the MercadoLibre app exactly.</summary>
+    public string? RedirectUri { get; set; }
 }
