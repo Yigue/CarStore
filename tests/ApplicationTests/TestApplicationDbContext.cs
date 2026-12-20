@@ -48,6 +48,7 @@ internal sealed class TestApplicationDbContext : DbContext, IApplicationDbContex
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<FiscalInvoice> FiscalInvoices => Set<FiscalInvoice>();
 
     /// <summary>InMemory has no ExecuteUpdate: mirror the atomic rule through the domain method.</summary>
     public async Task<bool> TryConsumeUserActionTokenAsync(Guid tokenId, DateTime nowUtc, CancellationToken cancellationToken = default)

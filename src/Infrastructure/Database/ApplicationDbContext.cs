@@ -70,6 +70,7 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext, Mic
     public DbSet<ProcessedStripeEvent> ProcessedStripeEvents { get; set; }
     public DbSet<BillingReconciliationFlag> BillingReconciliationFlags { get; set; }
     public DbSet<BillingRefundRecord> BillingRefundRecords { get; set; }
+    public DbSet<FiscalInvoice> FiscalInvoices { get; set; }
     public DbSet<SubscriptionCancellation> SubscriptionCancellations { get; set; }
     public DbSet<WebhookSubscription> WebhookSubscriptions { get; set; }
     public DbSet<WebhookDelivery> WebhookDeliveries { get; set; }
@@ -202,6 +203,9 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext, Mic
         // Withdrawn vehicles stay in the table because Quote/Sale/Lead/Appointment/Transaction
         // rows still reference them (DeleteCarCommandHandler), but they must vanish from the
         // catalogue, the dashboard and every report — same contract as Client and Quote.
+        // saas-v2 F2.5: a dealer only ever sees its own fiscal documents; the issuing job (no tenant) sees all.
+        modelBuilder.Entity<FiscalInvoice>().HasQueryFilter(x =>
+            !_tenantService.HasTenant || x.DealerId == _tenantService.DealerId);
         modelBuilder.Entity<Car>().HasQueryFilter(x =>
             (!_tenantService.HasTenant || x.DealerId == _tenantService.DealerId) && !x.IsDeleted);
         modelBuilder.Entity<Client>().HasQueryFilter(x =>

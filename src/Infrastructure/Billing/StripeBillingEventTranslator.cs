@@ -62,7 +62,12 @@ public sealed class StripeBillingEventTranslator : IBillingEventTranslator
                     GetString(obj, "customer") ?? string.Empty,
                     GetString(obj, "subscription") ?? string.Empty,
                     GetUnix(obj, "period_start") ?? occurredAt,
-                    GetUnix(obj, "period_end") ?? occurredAt);
+                    GetUnix(obj, "period_end") ?? occurredAt,
+                    obj.TryGetProperty("amount_paid", out var amountPaid) && amountPaid.ValueKind == JsonValueKind.Number
+                        ? amountPaid.GetInt64()
+                        : 0,
+                    GetString(obj, "currency") ?? string.Empty,
+                    GetString(obj, "id"));
 
             case "invoice.payment_failed":
                 return new PaymentFailed(
