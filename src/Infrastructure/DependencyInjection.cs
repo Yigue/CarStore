@@ -475,6 +475,13 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        // saas-v2 F5.3: Google sign-in is disabled unless Authentication:Google:ClientId is configured.
+        services.AddHttpClient();
+        services.AddSingleton<Application.Abstractions.Authentication.IGoogleIdTokenVerifier>(sp =>
+            new Authentication.GoogleIdTokenVerifier(
+                configuration["Authentication:Google:ClientId"],
+                Authentication.GoogleIdTokenVerifier.FromHttp(sp.GetRequiredService<IHttpClientFactory>())));
+
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(o =>
             {
