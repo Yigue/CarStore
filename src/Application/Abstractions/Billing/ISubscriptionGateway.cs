@@ -82,4 +82,5 @@ public sealed record ExternalSubscription(
     DateTime PeriodStart,
     DateTime PeriodEnd,
     DateTime? TrialEnd,
-    string? PriceId);
+    string? PriceId,
+    BillingProvider Provider = BillingProvider.Stripe);

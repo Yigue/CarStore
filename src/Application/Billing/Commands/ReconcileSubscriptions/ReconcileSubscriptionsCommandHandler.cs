@@ -143,11 +143,15 @@ internal sealed class ReconcileSubscriptionsCommandHandler(
 
         if (row is null)
         {
-            row = DealerSubscription.CreatePending(dealerId, external.CustomerId, external.PriceId ?? string.Empty);
+            row = DealerSubscription.CreatePending(dealerId, external.CustomerId, external.PriceId ?? string.Empty, provider: external.Provider);
             await context.DealerSubscriptions.AddAsync(row, ct);
         }
 
-        row.AttachStripeCustomer(external.CustomerId);
+        if (!row.AdoptProvider(external.Provider, external.CustomerId))
+        {
+            row.AttachStripeCustomer(external.CustomerId);
+        }
+
         row.SetPlan(external.PriceId ?? string.Empty);
 
         switch (external.Status)
