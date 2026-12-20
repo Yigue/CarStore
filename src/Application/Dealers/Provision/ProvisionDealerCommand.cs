@@ -1,5 +1,6 @@
 using Application.Abstractions.Billing;
 using Application.Abstractions.Messaging;
+using Domain.Billing;
 
 namespace Application.Dealers.Provision;
 
@@ -26,4 +27,6 @@ public sealed record ProvisionDealerCommand(
     /// </summary>
     string? CaptchaToken = null,
     /// <summary>saas-v2 F1 (D2): monthly or annual billing for the first checkout. Annual falls back to monthly when the plan has no annual price.</summary>
-    BillingInterval Interval = BillingInterval.Monthly) : ICommand<ProvisionDealerResponse>;
+    BillingInterval Interval = BillingInterval.Monthly,
+    /// <summary>saas-v2 F2.4: payment method picked on the sign-up form. Default Stripe keeps existing callers unchanged.</summary>
+    BillingProvider Provider = BillingProvider.Stripe) : ICommand<ProvisionDealerResponse>;
