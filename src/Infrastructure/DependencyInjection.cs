@@ -9,6 +9,8 @@ using Application.Abstractions.Integrations;
 using Domain.Cars.Events;
 using Infrastructure.Integrations;
 using Infrastructure.Integrations.MercadoLibre;
+using Infrastructure.Integrations.Connections;
+using Application.Integrations.Connections;
 using Infrastructure.Integrations.WhatsApp;
 using MediatR;
 using Application.Abstractions.Storage;
@@ -191,6 +193,28 @@ public static class DependencyInjection
     }
 
     /// <summary>
+    /// saas-v2 F3.2–F3.4: connect/disconnect for MercadoLibre (redirect), WhatsApp and Meta (SDK code exchange).
+    /// Live clients and the simulator are chosen per resolution by <see cref="IntegrationOAuthOptions.UseSimulator"/>.
+    /// </summary>
+    private static void AddIntegrationConnections(IServiceCollection services)
+    {
+        services.AddOptions<IntegrationOAuthOptions>().BindConfiguration(IntegrationOAuthOptions.SectionName).ValidateDataAnnotations();
+        services.AddOptions<MetaOAuthOptions>().BindConfiguration(MetaOAuthOptions.SectionName);
+        services.AddHttpClient(MercadoLibreOAuthClient.HttpClientName);
+        services.AddHttpClient(MetaGraphOAuthClient.HttpClientName);
+
+        services.AddSingleton<IIntegrationOAuthClient>(sp => new MercadoLibreOAuthClient(
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IOptions<MercadoLibreOptions>>()));
+        services.AddSingleton<IIntegrationOAuthClient>(sp => new MetaGraphOAuthClient(
+            IntegrationProviders.WhatsApp, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IOptions<MetaOAuthOptions>>()));
+        services.AddSingleton<IIntegrationOAuthClient>(sp => new MetaGraphOAuthClient(
+            IntegrationProviders.Meta, sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IOptions<MetaOAuthOptions>>()));
+        services.AddSingleton<IIntegrationOAuthClientResolver, IntegrationOAuthClientResolver>();
+        services.AddSingleton<IIntegrationOAuthState, IntegrationOAuthState>();
+        services.AddScoped<IIntegrationConnectionStore, IntegrationConnectionStore>();
+    }
+
+    /// <summary>
     /// saas-v2 F2.5: fiscal documents. The provider is chosen per resolution from <c>Fiscal:Provider</c>
     /// (disabled by default), like Mercado Pago, so hosts and tests configure it through IOptions.
     /// </summary>
@@ -233,6 +257,7 @@ public static class DependencyInjection
 
         AddMercadoPago(services, configuration);
         AddFiscal(services);
+        AddIntegrationConnections(services);
 
         // saas-v2 F2.3: with Mercado Pago on, ISubscriptionGateway is a router over the per-provider gateways;
         // with it off (the default) the very same Stripe/NoOp instance is returned, behaviour unchanged.
