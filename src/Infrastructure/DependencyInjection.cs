@@ -36,6 +36,7 @@ using Minio;
 using Stripe;
 using Application.Abstractions.Billing;
 using Infrastructure.Billing;
+using Infrastructure.Billing.MercadoPago;
 using Application.Abstractions.Security;
 using Infrastructure.Security;
 using Application.Abstractions.TenantUrl;
@@ -44,6 +45,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
@@ -144,6 +146,48 @@ public static class DependencyInjection
         return services;
     }
 
+    /// <summary>
+    /// saas-v2 F2.2: Mercado Pago wiring. Always registers the (validated) options, the translator and a client
+    /// — a real HTTP one when enabled, a fail-fast disabled one otherwise — so the rest of the graph never
+    /// has to null-check the provider.
+    /// </summary>
+    private static void AddMercadoPago(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<MercadoPagoOptions>()
+            .BindConfiguration(MercadoPagoOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<MercadoPagoOptions>, MercadoPagoOptionsValidator>();
+        services.TryAddSingleton(TimeProvider.System);
+
+        // Decided per resolution (not at start-up) so the provider follows the effective IOptions, exactly like
+        // the Stripe webhook does — and test hosts can configure it through WithWebHostBuilder.
+        services.AddHttpClient<MercadoPagoHttpClient>((sp, client) =>
+        {
+            var o = sp.GetRequiredService<IOptions<MercadoPagoOptions>>().Value;
+            if (o.IsEnabled && !o.UseSimulator)
+            {
+                MercadoPagoHttpClient.Configure(client, o);
+            }
+        });
+        services.AddSingleton<SimulatedMercadoPagoClient>(sp =>
+            sp.GetRequiredService<IHostEnvironment>().IsProduction()
+                ? throw new InvalidOperationException("MercadoPago:UseSimulator must not be enabled in Production.")
+                : new SimulatedMercadoPagoClient());
+        services.AddScoped<IMercadoPagoClient>(sp =>
+        {
+            var o = sp.GetRequiredService<IOptions<MercadoPagoOptions>>().Value;
+            if (!o.IsEnabled)
+            {
+                return new DisabledMercadoPagoClient();
+            }
+
+            return o.UseSimulator
+                ? sp.GetRequiredService<SimulatedMercadoPagoClient>()
+                : sp.GetRequiredService<MercadoPagoHttpClient>();
+        });
+        services.AddScoped<MercadoPagoBillingEventTranslator>();
+    }
+
     private static IServiceCollection AddBilling(this IServiceCollection services, IConfiguration configuration)
     {
         var stripe = services.AddOptions<StripeOptions>()
@@ -166,6 +210,31 @@ public static class DependencyInjection
             services.AddScoped<ISubscriptionGateway, NoOpSubscriptionGateway>();
             services.AddScoped<IPlanCatalog, NoOpPlanCatalog>();
         }
+
+        AddMercadoPago(services, configuration);
+
+        // saas-v2 F2.3: with Mercado Pago on, ISubscriptionGateway is a router over the per-provider gateways;
+        // with it off (the default) the very same Stripe/NoOp instance is returned, behaviour unchanged.
+        var primaryGateway = billingEnabled ? typeof(StripeSubscriptionGateway) : typeof(NoOpSubscriptionGateway);
+        services.RemoveAll<ISubscriptionGateway>();
+        services.AddScoped(primaryGateway);
+        services.AddScoped<MercadoPagoSubscriptionGateway>();
+        services.AddScoped<ProviderRoutingSubscriptionGateway>(sp => new ProviderRoutingSubscriptionGateway(
+            (ISubscriptionGateway)sp.GetRequiredService(primaryGateway),
+            sp.GetRequiredService<MercadoPagoSubscriptionGateway>(),
+            sp.GetRequiredService<IDealerSubscriptionRepository>(),
+            (code, interval) => sp.GetRequiredService<IPlanCatalog>().GetPriceId(code, interval) is not null));
+        services.AddScoped<ISubscriptionGateway>(sp =>
+            sp.GetRequiredService<IOptions<MercadoPagoOptions>>().Value.IsEnabled
+                ? sp.GetRequiredService<ProviderRoutingSubscriptionGateway>()
+                : (ISubscriptionGateway)sp.GetRequiredService(primaryGateway));
+        // Wraps whatever ISubscriptionGateway is registered last (so a host/test override of it is honoured).
+        services.AddScoped<StripeOnlyGatewayResolver>(sp => new StripeOnlyGatewayResolver(
+            sp.GetRequiredService<ISubscriptionGateway>(), sp.GetRequiredService<IPlanCatalog>()));
+        services.AddScoped<ISubscriptionGatewayResolver>(sp =>
+            sp.GetRequiredService<IOptions<MercadoPagoOptions>>().Value.IsEnabled
+                ? sp.GetRequiredService<ProviderRoutingSubscriptionGateway>()
+                : sp.GetRequiredService<StripeOnlyGatewayResolver>());
 
         // Pure translation (no I/O): needed even when billing is disabled so queued events can still be applied.
         services.AddSingleton<IBillingEventTranslator, StripeBillingEventTranslator>();
@@ -687,6 +756,20 @@ public static class DependencyInjection
                         .WithSimpleSchedule(schedule =>
                             schedule.WithIntervalInSeconds(5)
                                 .RepeatForever()));
+
+            // Job 3b (saas-v2 F2.2): Mercado Pago notifications (only when the provider is enabled).
+            if (configuration.GetSection(MercadoPagoOptions.SectionName).Get<MercadoPagoOptions>()?.IsEnabled == true)
+            {
+                var mpJobKey = new JobKey(nameof(ProcessMercadoPagoWebhooksJob));
+                configure
+                    .AddJob<ProcessMercadoPagoWebhooksJob>(opts => opts.WithIdentity(mpJobKey).StoreDurably())
+                    .AddTrigger(trigger =>
+                        trigger.ForJob(mpJobKey)
+                            .WithIdentity($"{mpJobKey.Name}-trigger")
+                            .WithSimpleSchedule(schedule =>
+                                schedule.WithIntervalInSeconds(5)
+                                    .RepeatForever()));
+            }
 
             // Job 4: Dispatch outgoing webhook deliveries (retry/backoff state lives on
             // WebhookDelivery rows — see Domain.Webhooks.WebhookRetryPolicy).

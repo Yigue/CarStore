@@ -421,6 +421,14 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("plan_id");
 
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Stripe")
+                        .HasColumnName("provider");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)

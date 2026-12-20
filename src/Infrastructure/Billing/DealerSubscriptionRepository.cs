@@ -31,6 +31,13 @@ internal sealed class DealerSubscriptionRepository : IDealerSubscriptionReposito
             .FirstOrDefaultAsync(x => x.StripeCustomerId == stripeCustomerId, ct);
     }
 
+    public async Task<DealerSubscription?> GetByProviderSubscriptionIdAsync(string subscriptionId, CancellationToken ct = default)
+    {
+        return await _context.DealerSubscriptions
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(x => x.StripeSubscriptionId == subscriptionId, ct);
+    }
+
     public async Task AddAsync(DealerSubscription subscription, CancellationToken ct = default)
     {
         await _context.DealerSubscriptions.AddAsync(subscription, ct);

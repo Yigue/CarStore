@@ -56,6 +56,9 @@ public class ProcessOutboxMessagesJob(
     /// </summary>
     private const string StripeRawType = "StripeRaw";
 
+    /// <summary>saas-v2 F2.2: Mercado Pago notifications are owned by <c>ProcessMercadoPagoWebhooksJob</c>.</summary>
+    private const string MercadoPagoRawType = "MercadoPagoRaw";
+
     public async Task Execute(IJobExecutionContext context)
     {
         // spr PR 5.1 (OPS-07): defense in depth, independent of Quartz clustering — atomically
@@ -71,7 +74,7 @@ public class ProcessOutboxMessagesJob(
                 SET processed_on_utc = {claimedAtUtc}
                 WHERE id IN (
                     SELECT id FROM ""OutboxMessages""
-                    WHERE processed_on_utc IS NULL AND type <> {StripeRawType}
+                    WHERE processed_on_utc IS NULL AND type <> {StripeRawType} AND type <> {MercadoPagoRawType}
                     ORDER BY occurred_on_utc
                     LIMIT 20
                     FOR UPDATE SKIP LOCKED

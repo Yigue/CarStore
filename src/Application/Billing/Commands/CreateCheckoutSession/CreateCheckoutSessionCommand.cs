@@ -1,5 +1,6 @@
 using Application.Abstractions.Billing;
 using Application.Abstractions.Messaging;
+using Domain.Billing;
 using System;
 
 namespace Application.Billing.Commands.CreateCheckoutSession;
@@ -9,6 +10,8 @@ public sealed record CreateCheckoutSessionCommand(
     Guid DealerId,
     string Email,
     string? PlanCode = null,
-    BillingInterval Interval = BillingInterval.Monthly) : ICommand<CheckoutSessionResponse>;
+    BillingInterval Interval = BillingInterval.Monthly,
+    /// <summary>saas-v2 F2.3: payment provider of the new subscription (Mercado Pago for ARS dealers).</summary>
+    BillingProvider Provider = BillingProvider.Stripe) : ICommand<CheckoutSessionResponse>;
 
 public sealed record CheckoutSessionResponse(string Url);

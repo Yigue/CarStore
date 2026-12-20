@@ -31,7 +31,9 @@ public sealed record SubscriptionChanged(
     string PriceId,
     Guid? DealerId,
     /// <summary>spr PR 1.1 (ADR B1): <c>metadata.planCode</c>, or the provider's default when absent (legacy event).</summary>
-    string PlanCode = DealerSubscription.DefaultPlanCode) : BillingEvent(ProviderEventId, OccurredAtUtc);
+    string PlanCode = DealerSubscription.DefaultPlanCode,
+    /// <summary>saas-v2 F2.3: the provider that emitted the event; decides the provider of a row created from it.</summary>
+    BillingProvider Provider = BillingProvider.Stripe) : BillingEvent(ProviderEventId, OccurredAtUtc);
 
 public sealed record PaymentSucceeded(
     string ProviderEventId,

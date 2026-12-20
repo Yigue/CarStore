@@ -16,6 +16,10 @@ public sealed class DealerSubscription : Entity
     {
     }
 
+    /// <summary>saas-v2 F2.3: which provider owns this subscription (default <see cref="BillingProvider.Stripe"/>).</summary>
+    public BillingProvider Provider { get; private set; } = BillingProvider.Stripe;
+
+    /// <summary>Provider customer id (historical name — also holds the Mercado Pago payer id).</summary>
     public string? StripeCustomerId { get; private set; }
     public string? StripeSubscriptionId { get; private set; }
     public SubscriptionStatus Status { get; private set; }
@@ -40,13 +44,15 @@ public sealed class DealerSubscription : Entity
         string? stripeSubscriptionId,
         string planId,
         DateTime? trialEndsAt = null,
-        string planCode = DefaultPlanCode)
+        string planCode = DefaultPlanCode,
+        BillingProvider provider = BillingProvider.Stripe)
     {
         var subscription = new DealerSubscription
         {
             Id = Guid.NewGuid(),
             StripeCustomerId = stripeCustomerId,
             StripeSubscriptionId = stripeSubscriptionId,
+            Provider = provider,
             PlanId = planId,
             PlanCode = string.IsNullOrWhiteSpace(planCode) ? DefaultPlanCode : planCode,
             Status = SubscriptionStatus.Trialing,
@@ -63,13 +69,15 @@ public sealed class DealerSubscription : Entity
     /// until Stripe confirms a trial or a payment; <paramref name="stripeCustomerId"/> is null when
     /// Stripe was unreachable during provisioning.
     /// </summary>
-    public static DealerSubscription CreatePending(Guid dealerId, string? stripeCustomerId, string planId, string planCode = DefaultPlanCode)
+    public static DealerSubscription CreatePending(Guid dealerId, string? stripeCustomerId, string planId, string planCode = DefaultPlanCode,
+        BillingProvider provider = BillingProvider.Stripe)
     {
         var now = DateTime.UtcNow;
         var subscription = new DealerSubscription
         {
             Id = Guid.NewGuid(),
             StripeCustomerId = stripeCustomerId,
+            Provider = provider,
             PlanId = planId,
             PlanCode = string.IsNullOrWhiteSpace(planCode) ? DefaultPlanCode : planCode,
             Status = SubscriptionStatus.Incomplete,
