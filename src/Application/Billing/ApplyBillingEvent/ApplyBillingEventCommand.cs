@@ -102,7 +102,7 @@ internal sealed class ApplyBillingEventCommandHandler : ICommandHandler<ApplyBil
                 return;
             }
 
-            var created = DealerSubscription.Create(e.DealerId.Value, e.CustomerId, e.SubscriptionId, e.PriceId, e.TrialEnd, e.PlanCode);
+            var created = DealerSubscription.Create(e.DealerId.Value, e.CustomerId, e.SubscriptionId, e.PriceId, e.TrialEnd, e.PlanCode, e.Provider);
             created.TryRegisterProviderEvent(e.OccurredAtUtc);
             if (e.PeriodStart.HasValue && e.PeriodEnd.HasValue)
             {

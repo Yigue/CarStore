@@ -107,3 +107,29 @@ public static class BillingIntervals
         return false;
     }
 }
+
+/// <summary>saas-v2 F2.3: wire format of <see cref="Domain.Billing.BillingProvider"/> — <c>"stripe"</c> / <c>"mercadopago"</c>.</summary>
+public static class BillingProviders
+{
+    public const string Stripe = "stripe";
+    public const string MercadoPago = "mercadopago";
+
+    /// <summary>Null/blank → Stripe (the original provider). Unknown values fail rather than guess a processor.</summary>
+    public static bool TryParse(string? value, out Domain.Billing.BillingProvider provider)
+    {
+        provider = Domain.Billing.BillingProvider.Stripe;
+        if (string.IsNullOrWhiteSpace(value) || string.Equals(value, Stripe, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(value, MercadoPago, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(value, "mercado_pago", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = Domain.Billing.BillingProvider.MercadoPago;
+            return true;
+        }
+
+        return false;
+    }
+}

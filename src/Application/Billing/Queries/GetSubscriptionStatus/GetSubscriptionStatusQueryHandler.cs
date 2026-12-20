@@ -18,13 +18,16 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
     private readonly IApplicationDbContext _context;
     private readonly ISubscriptionGateway _subscriptionGateway;
     private readonly IPlanCatalog? _planCatalog;
+    private readonly ISubscriptionGatewayResolver? _gateways;
 
     public GetSubscriptionStatusQueryHandler(
         IDealerSubscriptionRepository repository,
         IApplicationDbContext context,
         ISubscriptionGateway subscriptionGateway,
-        IPlanCatalog? planCatalog = null)
+        IPlanCatalog? planCatalog = null,
+        ISubscriptionGatewayResolver? gateways = null)
     {
+        _gateways = gateways;
         _repository = repository;
         _context = context;
         _subscriptionGateway = subscriptionGateway;
@@ -69,7 +72,12 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
             {
                 try
                 {
-                    reactivationUrl = await _subscriptionGateway.CreateCheckoutSessionAsync(
+                    // saas-v2 F2.3: a Mercado Pago dealer reactivates through Mercado Pago, not Stripe.
+                    var provider = subscription?.Provider ?? BillingProvider.Stripe;
+                    var gateway = _gateways is not null && provider != BillingProvider.Stripe && _gateways.IsAvailable(provider)
+                        ? _gateways.For(provider)
+                        : _subscriptionGateway;
+                    reactivationUrl = await gateway.CreateCheckoutSessionAsync(
                         request.DealerId,
                         adminUser.Email.Value,
                         planCode,
@@ -93,6 +101,7 @@ internal sealed class GetSubscriptionStatusQueryHandler : IQueryHandler<GetSubsc
             planName,
             planCode,
             billingInterval,
-            subscription is { StripeSubscriptionId.Length: > 0, Status: SubscriptionStatus.Active or SubscriptionStatus.Trialing }));
+            subscription is { StripeSubscriptionId.Length: > 0, Status: SubscriptionStatus.Active or SubscriptionStatus.Trialing },
+            subscription?.Provider == BillingProvider.MercadoPago ? BillingProviders.MercadoPago : BillingProviders.Stripe));
     }
 }

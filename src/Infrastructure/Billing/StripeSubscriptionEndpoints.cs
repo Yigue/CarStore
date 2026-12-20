@@ -37,6 +37,14 @@ public static class StripeSubscriptionEndpoints
                 });
             }
 
+            if (!BillingProviders.TryParse(request?.Provider, out var provider))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["provider"] = ["El medio de pago debe ser 'stripe' o 'mercadopago'."]
+                });
+            }
+
             var dealerIdClaim = context.User.FindFirst("dealer_id")?.Value;
             if (string.IsNullOrEmpty(dealerIdClaim) || !Guid.TryParse(dealerIdClaim, out var dealerId))
             {
@@ -57,7 +65,8 @@ public static class StripeSubscriptionEndpoints
                 dealerId,
                 email,
                 string.IsNullOrWhiteSpace(request?.PlanCode) ? null : request.PlanCode.Trim().ToLowerInvariant(),
-                interval);
+                interval,
+                provider);
             var result = await sender.Send(command);
 
             return result.IsSuccess
@@ -200,7 +209,7 @@ public static class StripeSubscriptionEndpoints
 public sealed record CreateCheckoutSessionRequest(string Email);
 
 /// <summary>saas-v2 F1: optional checkout body. <c>billingInterval</c> is <c>"monthly"</c> (default) or <c>"annual"</c>.</summary>
-public sealed record CheckoutPlanRequest(string? PlanCode, string? BillingInterval);
+public sealed record CheckoutPlanRequest(string? PlanCode, string? BillingInterval, string? Provider = null);
 
 /// <summary>saas-v2 F4.3: body of <c>POST subscriptions/cancel</c>. <c>reason</c> is a <see cref="CancellationReason"/> name.</summary>
 public sealed record CancelSubscriptionRequest(string? Reason, string? Comment, bool AcceptRetentionOffer = false);

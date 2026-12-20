@@ -36,6 +36,14 @@ public class DealerSubscriptionConfiguration : IEntityTypeConfiguration<DealerSu
         builder.HasIndex(x => x.StripeSubscriptionId)
             .HasDatabaseName("ix_dealer_subscriptions_stripe_subscription_id");
 
+        // saas-v2 F2.3: existing rows are Stripe — the column default keeps the migration safe on live data.
+        builder.Property(x => x.Provider)
+            .HasColumnName("provider")
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .HasDefaultValue(BillingProvider.Stripe)
+            .IsRequired();
+
         builder.Property(x => x.Status)
             .HasColumnName("status")
             .HasConversion<string>()

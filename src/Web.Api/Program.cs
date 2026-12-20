@@ -6,6 +6,7 @@ using HealthChecks.UI.Client;
 using Infrastructure;
 using Infrastructure.Middleware;
 using Infrastructure.Billing;
+using Infrastructure.Billing.MercadoPago;
 using Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -347,6 +348,7 @@ app.UseAuthorization();
 // Mapear endpoints despuÃ©s de configurar middleware
 app.MapGet("/debug-test", () => "OK");
 app.MapStripeWebhook();
+app.MapMercadoPagoWebhook();
 
 ApiVersionSet apiVersionSet = app.NewApiVersionSet()
     .HasApiVersion(new ApiVersion(1))

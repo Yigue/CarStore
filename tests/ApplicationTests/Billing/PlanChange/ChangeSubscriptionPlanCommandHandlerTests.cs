@@ -177,6 +177,9 @@ public class ChangeSubscriptionPlanCommandHandlerTests
         public Task<DealerSubscription?> GetByStripeCustomerIdAsync(string stripeCustomerId, CancellationToken ct = default) =>
             Task.FromResult<DealerSubscription?>(null);
 
+        public Task<DealerSubscription?> GetByProviderSubscriptionIdAsync(string subscriptionId, CancellationToken ct = default) =>
+            Task.FromResult<DealerSubscription?>(null);
+
         public Task AddAsync(DealerSubscription subscription, CancellationToken ct = default) =>
             context.DealerSubscriptions.AddAsync(subscription, ct).AsTask();
 
