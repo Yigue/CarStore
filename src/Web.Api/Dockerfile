@@ -45,6 +45,9 @@ WORKDIR /app
 # Copy published application
 COPY --from=publish /app/publish .
 
+# Pick up Alpine security fixes that the pinned base image has not rebuilt yet (busybox, libcrypto, libssl).
+RUN apk upgrade --no-cache
+
 # Create uploads directory and set permissions
 RUN mkdir -p /app/uploads && \
     chown -R dotnet:dotnet /app
