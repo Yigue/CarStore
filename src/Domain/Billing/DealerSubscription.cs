@@ -103,6 +103,25 @@ public sealed class DealerSubscription : Entity
         return true;
     }
 
+    /// <summary>
+    /// saas-v2 F2.3: provisioning always leaves a Stripe-flavoured pending row; when the dealer actually pays
+    /// through another provider, the first confirmed event from it moves the row there (its customer id replaces
+    /// the placeholder one). Only an unconfirmed (<see cref="SubscriptionStatus.Incomplete"/>) row may switch:
+    /// once a provider has confirmed a subscription it owns the row for good.
+    /// </summary>
+    public bool AdoptProvider(BillingProvider provider, string customerId)
+    {
+        if (Provider == provider || Status != SubscriptionStatus.Incomplete)
+        {
+            return false;
+        }
+
+        Provider = provider;
+        StripeCustomerId = customerId;
+        StripeSubscriptionId = null;
+        return true;
+    }
+
     /// <summary>Links the Stripe customer to a pending row. An existing link is never overwritten.</summary>
     public void AttachStripeCustomer(string stripeCustomerId)
     {

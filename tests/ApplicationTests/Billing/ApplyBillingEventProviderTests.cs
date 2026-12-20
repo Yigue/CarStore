@@ -56,3 +56,37 @@ public class ApplyBillingEventProviderTests
         DealerSubscription.CreatePending(Guid.NewGuid(), null, "p").Provider.Should().Be(BillingProvider.Stripe);
     }
 }
+
+/// <summary>saas-v2 F2.3: the provisioning row is Stripe-flavoured; a Mercado Pago payer must take it over.</summary>
+public class PendingRowProviderAdoptionTests
+{
+    [Fact]
+    public async Task MercadoPagoEvent_TakesOverTheStripePendingRow_AndLaterPaymentsFindIt()
+    {
+        var dealer = Guid.NewGuid();
+        var pending = DealerSubscription.CreatePending(dealer, "cus_placeholder", string.Empty);
+        var repo = new Mock<IDealerSubscriptionRepository>();
+        repo.Setup(r => r.GetByDealerIdAsync(dealer, It.IsAny<CancellationToken>())).ReturnsAsync(pending);
+        var handler = new ApplyBillingEventCommandHandler(repo.Object, Mock.Of<IPublisher>(), NullLogger<ApplyBillingEventCommandHandler>.Instance);
+
+        await handler.Handle(new ApplyBillingEventCommand(new SubscriptionChanged(
+            "mp:1", DateTime.UtcNow, "777", "preapp-1", "active", DateTime.UtcNow, DateTime.UtcNow.AddMonths(1), null, "standard", dealer,
+            "standard", BillingProvider.MercadoPago)), CancellationToken.None);
+
+        pending.Provider.Should().Be(BillingProvider.MercadoPago);
+        pending.StripeCustomerId.Should().Be("777", "renewals are looked up by the provider's payer id");
+        pending.StripeSubscriptionId.Should().Be("preapp-1");
+        pending.Status.Should().Be(SubscriptionStatus.Active);
+    }
+
+    [Fact]
+    public void ConfirmedRow_NeverSwitchesProvider()
+    {
+        var sub = DealerSubscription.Create(Guid.NewGuid(), "cus_1", "sub_1", "price_1");
+
+        sub.AdoptProvider(BillingProvider.MercadoPago, "777").Should().BeFalse();
+
+        sub.Provider.Should().Be(BillingProvider.Stripe);
+        sub.StripeCustomerId.Should().Be("cus_1");
+    }
+}

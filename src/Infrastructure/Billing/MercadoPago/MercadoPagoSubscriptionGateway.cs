@@ -165,7 +165,7 @@ public sealed class MercadoPagoSubscriptionGateway : ISubscriptionGateway
                     ? SubscriptionStatus.Active
                     : pre.Status.Equals("paused", StringComparison.OrdinalIgnoreCase) ? SubscriptionStatus.PastDue : SubscriptionStatus.Incomplete;
                 var end = pre.NextPaymentDate ?? pre.LastModified;
-                return new ExternalSubscription(pre.PayerId ?? $"mp_payer_{pre.Id}", pre.Id, status, pre.LastModified, end, null, code);
+                return new ExternalSubscription(pre.PayerId ?? $"mp_payer_{pre.Id}", pre.Id, status, pre.LastModified, end, null, code, BillingProvider.MercadoPago);
             }
         }
 

@@ -120,6 +120,14 @@ public class MercadoPagoWebhookFlowTests
 
         var mp = services.GetRequiredService<SimulatedMercadoPagoClient>();
         var dealerId = Guid.NewGuid();
+
+        // Provisioning always leaves a (Stripe-flavoured) pending row; the Mercado Pago payer must take it over.
+        using (var seed = services.CreateScope())
+        {
+            var seedDb = seed.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            seedDb.DealerSubscriptions.Add(DealerSubscription.CreatePending(dealerId, "cus_placeholder", string.Empty));
+            await seedDb.SaveChangesAsync();
+        }
         string preapprovalId;
         using (var scope = services.CreateScope())
         {

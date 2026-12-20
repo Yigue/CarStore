@@ -121,7 +121,11 @@ internal sealed class ApplyBillingEventCommandHandler : ICommandHandler<ApplyBil
 
         if (foundByDealer)
         {
-            subscription.AttachStripeCustomer(e.CustomerId);
+            // saas-v2 F2.3: the dealer paid through another provider than the pending row was provisioned for.
+            if (!subscription.AdoptProvider(e.Provider, e.CustomerId))
+            {
+                subscription.AttachStripeCustomer(e.CustomerId);
+            }
         }
 
         // saas-v2 F1: the price is the source of truth for the plan — a change made in the provider (or a
