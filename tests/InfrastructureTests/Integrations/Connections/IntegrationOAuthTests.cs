@@ -137,6 +137,70 @@ public class IntegrationOAuthTests
     }
 
     [Fact]
+    public async Task WhatsApp_Exchange_SubscribesTheWaba_ToMessageWebhooks()
+    {
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+            ? Json("{\"success\":true}")
+            : Json("{\"access_token\":\"wa-token\"}"));
+        var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),
+            Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
+
+        var result = await sut.ExchangeAsync(new IntegrationConnectRequest("code", PhoneNumberId: "pn-9", WabaId: "waba-1"), default);
+
+        result.IsSuccess.Should().BeTrue();
+        handler.Bodies.Should().Contain(b => b == string.Empty, "the subscription is a POST without a form body");
+        handler.Bodies.Count.Should().Be(2, "one token exchange and one subscription call");
+    }
+
+    [Fact]
+    public async Task WhatsApp_Exchange_FailsWhenTheWabaCannotBeSubscribed()
+    {
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+            ? Json("{\"error\":{\"message\":\"denied\"}}", HttpStatusCode.Forbidden)
+            : Json("{\"access_token\":\"wa-token\"}"));
+        var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),
+            Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
+
+        var result = await sut.ExchangeAsync(new IntegrationConnectRequest("code", PhoneNumberId: "pn-9", WabaId: "waba-1"), default);
+
+        result.Error.Code.Should().Be("Integration.SubscriptionFailed");
+        result.Error.Description.Should().NotContain("denied", "provider details are not echoed to the user");
+    }
+
+    [Fact]
+    public async Task Meta_LeadAds_SubscribesThePage_ToLeadgen()
+    {
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.Contains("/me/accounts")
+            ? Json("{\"data\":[{\"id\":\"222\",\"access_token\":\"page-222\"}]}")
+            : r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+                ? Json("{\"success\":true}")
+                : Json("{\"access_token\":\"user-token\"}"));
+        var sut = new MetaGraphOAuthClient(IntegrationProviders.Meta, Factory(handler),
+            Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
+
+        var result = await sut.ExchangeAsync(new IntegrationConnectRequest("code", PageId: "222"), default);
+
+        result.IsSuccess.Should().BeTrue();
+        handler.Bodies.Should().Contain(b => b.Contains("subscribed_fields=leadgen", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Meta_LeadAds_FailsWhenThePageCannotBeSubscribed()
+    {
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.Contains("/me/accounts")
+            ? Json("{\"data\":[{\"id\":\"222\",\"access_token\":\"page-222\"}]}")
+            : r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+                ? Json("{\"error\":{}}", HttpStatusCode.BadRequest)
+                : Json("{\"access_token\":\"user-token\"}"));
+        var sut = new MetaGraphOAuthClient(IntegrationProviders.Meta, Factory(handler),
+            Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
+
+        var result = await sut.ExchangeAsync(new IntegrationConnectRequest("code", PageId: "222"), default);
+
+        result.Error.Code.Should().Be("Integration.SubscriptionFailed");
+    }
+
+    [Fact]
     public void Resolver_RefusesTheSimulatorInProduction()
     {
         var env = new Mock<IHostEnvironment>();
