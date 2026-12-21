@@ -25,4 +25,10 @@ public sealed class MercadoLibreOptions
 
     /// <summary>saas-v2 F3.2: must match the redirect URI registered in the MercadoLibre app exactly.</summary>
     public string? RedirectUri { get; set; }
+
+    /// <summary>saas-v2 F3.6: MercadoLibre category for cars (e.g. the autos category of the site). Owner validates in F3.1.</summary>
+    public string? DefaultCategoryId { get; set; }
+
+    /// <summary>saas-v2 F3.6: listing type of the published item (site-specific; owner validates in F3.1).</summary>
+    public string DefaultListingTypeId { get; set; } = "free";
 }

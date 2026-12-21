@@ -91,9 +91,15 @@ public sealed class MetaGraphOAuthClient(
 
         if (Provider == IntegrationProviders.WhatsApp)
         {
-            if (string.IsNullOrWhiteSpace(request.PhoneNumberId))
+            if (string.IsNullOrWhiteSpace(request.PhoneNumberId) || string.IsNullOrWhiteSpace(request.WabaId))
             {
                 return Result.Failure<IntegrationTokens>(IntegrationConnectionErrors.MissingParameters);
+            }
+
+            // saas-v2 F3.3: the WABA must send its webhooks to this app, or inbound messages never arrive.
+            if (!await SubscribeAsync(http, $"{graph}/{Uri.EscapeDataString(request.WabaId)}/subscribed_apps", userToken, cancellationToken))
+            {
+                return Result.Failure<IntegrationTokens>(SubscriptionFailed);
             }
 
             var credential = new WhatsAppCredential(userToken, request.PhoneNumberId, request.WabaId);
@@ -118,11 +124,42 @@ public sealed class MetaGraphOAuthClient(
         {
             if (page.GetProperty("id").GetString() == request.PageId && page.TryGetProperty("access_token", out JsonElement pageToken))
             {
-                return Result.Success(new IntegrationTokens(pageToken.GetString()!, null, request.PageId));
+                string pageAccess = pageToken.GetString()!;
+                // saas-v2 F3.4: the Page must send `leadgen` events to this app, or the leads never reach the dealer.
+                if (!await SubscribeLeadgenAsync(http, $"{graph}/{Uri.EscapeDataString(request.PageId)}/subscribed_apps", pageAccess, cancellationToken))
+                {
+                    return Result.Failure<IntegrationTokens>(SubscriptionFailed);
+                }
+
+                return Result.Success(new IntegrationTokens(pageAccess, null, request.PageId));
             }
         }
 
         return Result.Failure<IntegrationTokens>(Error.Failure("Integration.PageNotAuthorized", "Esa página no está autorizada para esta cuenta."));
+    }
+
+    private static readonly Error SubscriptionFailed = Error.Failure(
+        "Integration.SubscriptionFailed", "No pudimos suscribir la cuenta a los eventos de Meta. Probá de nuevo.");
+
+    /// <summary>saas-v2 F3.3: POST {waba}/subscribed_apps — the app receives the WABA's message webhooks.</summary>
+    private static async Task<bool> SubscribeAsync(HttpClient http, string url, string token, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>saas-v2 F3.4: POST {page}/subscribed_apps?subscribed_fields=leadgen with the Page's token.</summary>
+    private static async Task<bool> SubscribeLeadgenAsync(HttpClient http, string url, string pageToken, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["subscribed_fields"] = "leadgen" }),
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", pageToken);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode;
     }
 
     private static async Task<string?> ExchangeCodeAsync(

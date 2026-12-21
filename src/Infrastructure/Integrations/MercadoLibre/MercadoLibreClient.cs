@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -35,7 +36,7 @@ public sealed class MercadoLibreClient(
     ICredentialProtector credentialProtector,
     IOptions<MercadoLibreOptions> options,
     IDateTimeProvider dateTimeProvider,
-    ILogger<MercadoLibreClient> logger) : IIntegrationClient
+    ILogger<MercadoLibreClient> logger) : IIntegrationClient, Application.Integrations.MercadoLibre.IMercadoLibreListingGateway
 {
     public const string HttpClientName = "MercadoLibre";
     public const string ProviderKey = "mercadolibre";
@@ -165,6 +166,71 @@ public sealed class MercadoLibreClient(
         string status = root.TryGetProperty("status", out JsonElement statusElement) ? statusElement.GetString() ?? string.Empty : string.Empty;
 
         return Result.Success(new MercadoLibreItemSnapshot(id, status));
+    }
+
+    /// <summary>saas-v2 F3.6: POST /items with the dealer's token. Returns the new item id.</summary>
+    public async Task<Result<string>> CreateItemAsync(
+        Guid dealerId, Application.Integrations.MercadoLibre.MercadoLibreItemDraft draft, CancellationToken cancellationToken)
+    {
+        MercadoLibreOptions o = options.Value;
+        if (string.IsNullOrWhiteSpace(o.DefaultCategoryId))
+        {
+            return Result.Failure<string>(Error.Failure("MercadoLibre.CategoryNotConfigured", "Falta configurar la categoría de autos de MercadoLibre."));
+        }
+
+        DealerIntegration? integration = await ResolveConnectedIntegrationAsync(dealerId, cancellationToken);
+        if (integration is null)
+        {
+            return Result.Failure<string>(Error.Failure("MercadoLibre.NotConnected", "Conectá MercadoLibre desde Configuración → Integraciones."));
+        }
+
+        string accessToken;
+        try
+        {
+            accessToken = await GetAccessTokenAsync(integration, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "MercadoLibre OAuth token refresh failed for dealer {DealerId}", dealerId);
+            return Result.Failure<string>(Error.Failure("MercadoLibre.OAuthFailed", "No pudimos renovar la conexión con MercadoLibre. Reconectala."));
+        }
+
+        var payload = new
+        {
+            title = draft.Title,
+            category_id = o.DefaultCategoryId,
+            price = draft.Price,
+            currency_id = draft.CurrencyId,
+            available_quantity = 1,
+            buying_mode = "buy_it_now",
+            listing_type_id = o.DefaultListingTypeId,
+            condition = "used",
+            pictures = draft.PictureUrls.Select(url => new { source = url }).ToArray(),
+            attributes = draft.Attributes.Select(a => new { id = a.Key, value_name = a.Value }).ToArray(),
+        };
+
+        HttpClient httpClient = httpClientFactory.CreateClient(HttpClientName);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{o.ApiBaseUrl}/items")
+        {
+            Content = JsonContent.Create(payload),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            // The provider body is never echoed to the dealer (it can carry validation details we do not own).
+            logger.LogWarning("MercadoLibre rejected item creation for dealer {DealerId}: HTTP {Status}", dealerId, (int)response.StatusCode);
+            return Result.Failure<string>(Error.Failure("MercadoLibre.PublishFailed", $"MercadoLibre rechazó la publicación (HTTP {(int)response.StatusCode})."));
+        }
+
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
+        if (!document.RootElement.TryGetProperty("id", out JsonElement idElement) || idElement.GetString() is not { Length: > 0 } id)
+        {
+            return Result.Failure<string>(Error.Failure("MercadoLibre.PublishFailed", "MercadoLibre no devolvió el identificador de la publicación."));
+        }
+
+        return Result.Success(id);
     }
 
     private async Task<DealerIntegration?> ResolveConnectedIntegrationAsync(Guid dealerId, CancellationToken cancellationToken) =>

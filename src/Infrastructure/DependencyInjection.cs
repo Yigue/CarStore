@@ -131,6 +131,7 @@ public static class DependencyInjection
         });
         services.AddScoped<MercadoLibreClient>();
         services.AddScoped<IIntegrationClient, MercadoLibreClient>(sp => sp.GetRequiredService<MercadoLibreClient>());
+        services.AddScoped<Application.Integrations.MercadoLibre.IMercadoLibreListingGateway, MercadoLibreListingGateway>();
         services.AddScoped<MercadoLibreWebhookProcessor>();
         services.AddScoped<INotificationHandler<CarPriceChangedDomainEvent>, MercadoLibreListingSyncHandlers>();
         services.AddScoped<INotificationHandler<Domain.Cars.Events.CarSoldDomainEvent>, MercadoLibreListingSyncHandlers>();
