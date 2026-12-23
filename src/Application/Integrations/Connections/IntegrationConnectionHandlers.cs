@@ -88,8 +88,8 @@ internal sealed class CompleteIntegrationConnectCommandHandler(
             return Result.Failure(exchanged.Error);
         }
 
-        await store.ConnectAsync(dealerId, provider, exchanged.Value, cancellationToken);
-        return Result.Success();
+        bool stored = await store.ConnectAsync(dealerId, provider, exchanged.Value, cancellationToken);
+        return stored ? Result.Success() : Result.Failure(IntegrationConnectionErrors.AccountAlreadyConnected);
     }
 }
 

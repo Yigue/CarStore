@@ -56,10 +56,10 @@ public class IntegrationConnectionHandlerTests
         public List<(Guid Dealer, string Provider)> Disconnected { get; } = [];
         public bool HasRow { get; set; } = true;
 
-        public Task ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken)
+        public Task<bool> ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken)
         {
             Connected.Add((dealerId, provider, tokens.StoredSecret));
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
 
         public Task<bool> DisconnectAsync(Guid dealerId, string provider, CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using Infrastructure.Integrations.Meta;
 using System.ComponentModel.DataAnnotations;
 
 namespace Infrastructure.Integrations.Connections;
@@ -28,7 +29,7 @@ public sealed class MetaOAuthOptions
 
     public string AppSecret { get; set; } = string.Empty;
 
-    public string GraphVersion { get; set; } = "v20.0";
+    public string GraphVersion { get; set; } = MetaGraphApi.Version;
 
-    public string GraphBaseUrl { get; set; } = "https://graph.facebook.com";
+    public string GraphBaseUrl { get; set; } = MetaGraphApi.BaseUrl;
 }

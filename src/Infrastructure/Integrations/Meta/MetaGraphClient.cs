@@ -30,7 +30,7 @@ public interface IMetaGraphClient
 /// <summary>Real Graph API client. Tests use a fake <see cref="IMetaGraphClient"/> — no live call is ever made in this suite.</summary>
 public sealed class MetaGraphClient : IMetaGraphClient
 {
-    private const string GraphVersion = "v19.0";
+    private const string GraphVersion = MetaGraphApi.Version;
     private const string Fields = "id,created_time,ad_id,adset_id,campaign_id,campaign_name,form_id,platform,field_data";
 
     private readonly HttpClient _httpClient;

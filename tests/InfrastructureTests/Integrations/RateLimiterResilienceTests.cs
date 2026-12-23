@@ -50,10 +50,43 @@ public class RateLimiterResilienceTests
             ["Integrations:MercadoLibre:Enabled"] = "true",
             ["DataProtection:CertificateBase64"] = "present",
         }).Build();
-        var guard = new DataProtectionProductionGuard(configuration, NullLogger<DataProtectionProductionGuard>.Instance);
+        var guard = new DataProtectionProductionGuard(configuration, NullLogger<DataProtectionProductionGuard>.Instance, Moq.Mock.Of<Microsoft.Extensions.Hosting.IHostEnvironment>());
 
         Action act = () => guard.Configure(_ => { });
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Redis*");
+    }
+
+    [Fact]
+    public void Production_with_a_registered_provider_app_and_no_key_protection_refuses_to_start()
+    {
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Redis"] = "localhost:6379",
+            ["Integrations:MercadoLibre:ClientId"] = "app-123",
+        }).Build();
+        var environment = new Moq.Mock<Microsoft.Extensions.Hosting.IHostEnvironment>();
+        environment.Setup(e => e.EnvironmentName).Returns(Microsoft.Extensions.Hosting.Environments.Production);
+        var guard = new DataProtectionProductionGuard(configuration, NullLogger<DataProtectionProductionGuard>.Instance, environment.Object);
+
+        Action act = () => guard.Configure(_ => { });
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*unprotected keys*");
+    }
+
+    [Fact]
+    public void Non_production_with_a_registered_provider_app_only_logs_without_key_protection()
+    {
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Integrations:MercadoLibre:ClientId"] = "app-123",
+        }).Build();
+        var environment = new Moq.Mock<Microsoft.Extensions.Hosting.IHostEnvironment>();
+        environment.Setup(e => e.EnvironmentName).Returns(Microsoft.Extensions.Hosting.Environments.Development);
+        var guard = new DataProtectionProductionGuard(configuration, NullLogger<DataProtectionProductionGuard>.Instance, environment.Object);
+
+        Action act = () => guard.Configure(_ => { });
+
+        act.Should().NotThrow();
     }
 }

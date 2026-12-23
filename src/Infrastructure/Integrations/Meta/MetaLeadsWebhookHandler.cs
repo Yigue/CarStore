@@ -24,7 +24,7 @@ public enum MetaLeadOutcome
     /// <summary>Same <c>leadgen_id</c> seen before (Meta retry) — no-op.</summary>
     Duplicate,
 
-    /// <summary>No connected, credentialed <c>meta-leads</c> integration maps to this Page.</summary>
+    /// <summary>No connected, credentialed Meta integration maps to this Page.</summary>
     DealerNotConnected,
 
     /// <summary>Graph API returned nothing usable (no field data, or no valid email).</summary>
@@ -44,7 +44,7 @@ public sealed class MetaLeadsWebhookHandler
     /// <c>DealerIntegration</c> (Domain/Integrations) is outside this PR's allowed edit surface, so no dedicated
     /// "external account id" column was added; a follow-up should promote this to a real field.
     /// </summary>
-    public const string Provider = "meta-leads";
+    public const string Provider = Application.Integrations.Connections.IntegrationProviders.Meta;
 
     private static readonly LeadStatus[] ClosedStatuses = [LeadStatus.Ganado, LeadStatus.Perdido, LeadStatus.Archivado];
 
