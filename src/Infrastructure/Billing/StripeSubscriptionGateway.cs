@@ -253,7 +253,7 @@ public sealed class StripeSubscriptionGateway : ISubscriptionGateway
         var options = new Stripe.BillingPortal.SessionCreateOptions
         {
             Customer = stripeCustomerId,
-            ReturnUrl = $"{baseUrl}/dashboard/settings"
+            ReturnUrl = $"{baseUrl}/dashboard/configuracion?tab=dealer"
         };
 
         var session = await portalSessionService.CreateAsync(options, cancellationToken: ct);

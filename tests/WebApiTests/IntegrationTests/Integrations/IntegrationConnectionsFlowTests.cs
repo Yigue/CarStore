@@ -54,6 +54,7 @@ public class IntegrationConnectionsFlowTests
         var callback = await noRedirect.GetAsync($"/api/v1/integrations/mercadolibre/callback?code=ok-123&state={Uri.EscapeDataString(state)}");
         callback.StatusCode.Should().Be(HttpStatusCode.Redirect);
         callback.Headers.Location!.ToString().Should().Contain("integration=mercadolibre&status=connected");
+        callback.Headers.Location!.AbsolutePath.Should().Be("/dashboard/configuracion");
 
         (await StatusesAsync(api))["mercadolibre"].Should().Be("connected");
 

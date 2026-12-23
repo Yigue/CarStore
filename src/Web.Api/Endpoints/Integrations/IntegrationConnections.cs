@@ -45,7 +45,7 @@ internal sealed class IntegrationConnections : IEndpoint
                 Provider: provider, Code: code, State: state, ProviderError: error), ct);
             string baseUrl = (configuration["Frontend:BaseUrl"] ?? "http://localhost:3000").TrimEnd('/');
             string outcome = result.IsSuccess ? "connected" : "error";
-            return Results.Redirect($"{baseUrl}/dashboard/settings?integration={Uri.EscapeDataString(provider)}&status={outcome}");
+            return Results.Redirect($"{baseUrl}/dashboard/configuracion?tab=dealer&integration={Uri.EscapeDataString(provider)}&status={outcome}");
         })
         .AllowAnonymous()
         .WithTags("Integrations")
