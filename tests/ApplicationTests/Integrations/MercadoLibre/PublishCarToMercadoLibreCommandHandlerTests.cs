@@ -1,3 +1,4 @@
+using Application.Abstractions.Storage;
 using Application.Abstractions.Tenancy;
 using Application.Integrations.MercadoLibre;
 using Domain.Cars;
@@ -58,8 +59,27 @@ public sealed class PublishCarToMercadoLibreCommandHandlerTests
         public bool HasTenant { get; } = hasTenant;
     }
 
-    private static PublishCarToMercadoLibreCommandHandler Handler(TestApplicationDbContext db, FakeGateway gateway, ICurrentTenantService tenant) =>
-        new(db, gateway, tenant, TimeProvider.System);
+    private sealed class FakeStorage : IStorageService
+    {
+        public List<string> Presigned { get; } = [];
+
+        public Task<Uri> GetPresignedUrlAsync(string objectKey, TimeSpan ttl, CancellationToken ct)
+        {
+            Presigned.Add(objectKey);
+            return Task.FromResult(new Uri($"https://storage.example.com/{objectKey}?X-Signed=1"));
+        }
+
+        public Task<string> UploadFileAsync(Stream stream, string objectKey, string contentType, long? size, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteFileAsync(string objectKey, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Stream?> OpenReadAsync(string objectKey, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(string Url, IReadOnlyDictionary<string, string> Fields)> GeneratePresignedPostAsync(string objectKey, string contentType, TimeSpan ttl, CancellationToken ct) => throw new NotSupportedException();
+        public Task<byte[]?> ReadHeadAsync(string objectKey, int count, CancellationToken ct) => throw new NotSupportedException();
+        public Task<long?> GetObjectSizeAsync(string objectKey, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private static PublishCarToMercadoLibreCommandHandler Handler(
+        TestApplicationDbContext db, FakeGateway gateway, ICurrentTenantService tenant, IStorageService? storage = null) =>
+        new(db, gateway, tenant, storage ?? new FakeStorage(), TimeProvider.System);
 
     [Fact]
     public async Task Publishes_WithTitleAttributesAndPhotos_AndRecordsTheListing()
@@ -193,5 +213,70 @@ public sealed class PublishCarToMercadoLibreCommandHandlerTests
 
         result.Error.Code.Should().Be("MercadoLibre.PublishFailed");
         (await db.ExternalListings.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SoldOrReservedCar_CannotBePublished()
+    {
+        // Auditoría B6: un auto vendido o reservado no aparece a la venta.
+        foreach (StatusServiceCar status in new[] { StatusServiceCar.Vendido, StatusServiceCar.Reservado })
+        {
+            await using var db = CreateContext(_dealerId);
+            Car car = NewCar(_dealerId);
+            if (status == StatusServiceCar.Vendido) car.MarkAsSold(DateTime.UtcNow); else car.Reserve(DateTime.UtcNow);
+            AddImage(car, "https://cdn.example.com/1.jpg");
+            db.Cars.Add(car);
+            await db.SaveChangesAsync();
+            var gateway = new FakeGateway();
+
+            var result = await Handler(db, gateway, new Tenant(_dealerId)).Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
+
+            result.Error.Should().Be(MercadoLibreListingErrors.CarNotAvailable, status.ToString());
+            gateway.Calls.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task UploadedPhoto_IsPublishedThroughATemporaryStorageLink()
+    {
+        // Auditoría B2: una foto subida solo tiene ObjectKey; antes fallaba con PhotoNotPublic.
+        await using var db = CreateContext(_dealerId);
+        Car car = NewCar(_dealerId);
+        car.Images.Add(CarImage.Create(Guid.NewGuid(), car.Id, "cars/d/c/1.jpg", "image/jpeg", 1024, 0, isCover: true));
+        db.Cars.Add(car);
+        await db.SaveChangesAsync();
+        var gateway = new FakeGateway();
+        var storage = new FakeStorage();
+
+        var result = await Handler(db, gateway, new Tenant(_dealerId), storage).Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
+
+        result.IsSuccess.Should().BeTrue();
+        storage.Presigned.Should().Equal("cars/d/c/1.jpg");
+        gateway.LastDraft!.PictureUrls.Should().ContainSingle()
+            .Which.Should().StartWith("https://storage.example.com/cars/d/c/1.jpg");
+    }
+
+    [Fact]
+    public async Task RepublishAfterClose_ReusesTheRow_InsteadOfFailingOnTheUniqueIndex()
+    {
+        // Auditoría B3: antes, republicar un aviso cerrado daba 500 por el índice único (DealerId, Provider, CarId).
+        await using var db = CreateContext(_dealerId);
+        Car car = NewCar(_dealerId);
+        AddImage(car, "https://cdn.example.com/1.jpg");
+        db.Cars.Add(car);
+        ExternalListing old = ExternalListing.Create(_dealerId, car.Id, "mercadolibre", "MLA-OLD", DateTime.UtcNow);
+        old.MarkClosed(DateTime.UtcNow);
+        db.ExternalListings.Add(old);
+        await db.SaveChangesAsync();
+        var gateway = new FakeGateway { Result = Result.Success("MLA-NEW") };
+
+        var result = await Handler(db, gateway, new Tenant(_dealerId)).Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
+
+        result.IsSuccess.Should().BeTrue();
+        ExternalListing listing = await db.ExternalListings.SingleAsync();
+        listing.Id.Should().Be(old.Id, "the closed row is reused");
+        listing.ExternalId.Should().Be("MLA-NEW");
+        listing.Status.Should().Be(ExternalListingStatus.Active);
+        listing.LastError.Should().BeNull();
     }
 }
