@@ -34,7 +34,11 @@ internal sealed class MetaLeadsWebhookEndpoint : IEndpoint
             [FromQuery(Name = "hub.challenge")] string? challenge,
             [FromServices] IConfiguration configuration) =>
         {
-            string expectedToken = configuration[$"Integrations:{MetaLeadsWebhookHandler.Provider}:VerifyToken"] ?? string.Empty;
+            // Auditoría B4: el proveedor pasó de "meta-leads" a "meta". Se acepta la clave anterior para no romper
+            // despliegues que ya configuraron Integrations:meta-leads:VerifyToken.
+            string expectedToken = configuration[$"Integrations:{MetaLeadsWebhookHandler.Provider}:VerifyToken"]
+                ?? configuration["Integrations:meta-leads:VerifyToken"]
+                ?? string.Empty;
 
             if (!string.Equals(mode, "subscribe", StringComparison.Ordinal)
                 || string.IsNullOrEmpty(expectedToken)

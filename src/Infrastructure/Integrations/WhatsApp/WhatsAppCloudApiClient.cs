@@ -1,3 +1,4 @@
+using Infrastructure.Integrations.Meta;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Application.Abstractions.Integrations;
@@ -25,7 +26,7 @@ public sealed class WhatsAppCloudApiClient(
 {
     public const string HttpClientName = "whatsapp";
 
-    private const string GraphApiBaseUrl = "https://graph.facebook.com/v20.0";
+    private const string GraphApiBaseUrl = $"{MetaGraphApi.BaseUrl}/{MetaGraphApi.Version}";
     private static readonly TimeSpan CustomerServiceWindow = TimeSpan.FromHours(24);
 
     public string Provider => "whatsapp";

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Infrastructure.Integrations.MercadoLibre;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Integrations;
@@ -12,7 +14,9 @@ namespace Infrastructure.Integrations;
 /// grant the full limit.
 /// </summary>
 internal sealed class DataProtectionProductionGuard(
-    IConfiguration configuration, ILogger<DataProtectionProductionGuard> logger) : IStartupFilter
+    IConfiguration configuration,
+    ILogger<DataProtectionProductionGuard> logger,
+    IHostEnvironment environment) : IStartupFilter
 {
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
@@ -26,10 +30,13 @@ internal sealed class DataProtectionProductionGuard(
 
         if (!DataProtectionSetup.HasKeyProtection(configuration))
         {
-            if (IntegrationProviderSettings.AnyEnabled(configuration))
+            // Auditoría S4: el flag Enabled no es la única forma de guardar credenciales. Si hay apps de proveedor
+            // registradas (client id / app id), el concesionario puede conectar aunque Enabled esté apagado.
+            bool credentialsConfigured = ProviderAppsRegistered(configuration);
+            if (IntegrationProviderSettings.AnyEnabled(configuration) || (environment.IsProduction() && credentialsConfigured))
             {
                 throw new InvalidOperationException(
-                    "An integration provider is enabled but DataProtection:CertificatePath/CertificateBase64 is not configured; " +
+                    "Integration provider credentials can be stored but DataProtection:CertificatePath/CertificateBase64 is not configured; " +
                     "refusing to store provider credentials with unprotected keys.");
             }
 
@@ -39,4 +46,9 @@ internal sealed class DataProtectionProductionGuard(
 
         return next;
     }
+
+    /// <summary>True when at least one provider app is registered, so a dealer can connect and store a token.</summary>
+    internal static bool ProviderAppsRegistered(IConfiguration configuration) =>
+        !string.IsNullOrWhiteSpace(configuration[$"{MercadoLibreOptions.SectionName}:ClientId"])
+        || !string.IsNullOrWhiteSpace(configuration["Integrations:Meta:AppId"]);
 }

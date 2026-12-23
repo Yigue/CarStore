@@ -62,13 +62,21 @@ public interface IIntegrationOAuthState
 /// <summary>Persists a connection. Implemented in Infrastructure because the callback has no tenant to filter by.</summary>
 public interface IIntegrationConnectionStore
 {
-    Task ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken);
+    /// <summary>
+    /// Stores the credentials. Returns false (and stores nothing) when the provider account is already
+    /// connected by another dealer (auditoría S2: a WhatsApp number can belong to one dealer only).
+    /// </summary>
+    Task<bool> ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken);
 
     Task<bool> DisconnectAsync(Guid dealerId, string provider, CancellationToken cancellationToken);
 }
 
 public static class IntegrationConnectionErrors
 {
+    public static readonly Error AccountAlreadyConnected = Error.Conflict(
+        "Integration.AccountAlreadyConnected",
+        "Esa cuenta ya está conectada a otro concesionario.");
+
     public static readonly Error UnsupportedProvider = Error.Validation("Integration.UnsupportedProvider", "Ese proveedor no está disponible.");
     public static readonly Error NotConfigured = Error.Failure("Integration.NotConfigured", "La integración todavía no está configurada en este entorno.");
     public static readonly Error RedirectFlowOnly = Error.Validation("Integration.RedirectFlowOnly", "Este proveedor se conecta desde su asistente, no con una redirección.");

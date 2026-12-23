@@ -96,6 +96,13 @@ public sealed class MetaGraphOAuthClient(
                 return Result.Failure<IntegrationTokens>(IntegrationConnectionErrors.MissingParameters);
             }
 
+            // Auditoría S2: el número lo manda el cliente. Solo se acepta si Meta confirma que pertenece al WABA
+            // que el usuario autorizó; si no, un concesionario podría reclamar el número de otro.
+            if (!await PhoneNumberBelongsToWabaAsync(http, graph, request.WabaId, request.PhoneNumberId, userToken, cancellationToken))
+            {
+                return Result.Failure<IntegrationTokens>(Error.Failure("Integration.PhoneNumberNotOwned", "Ese número no pertenece a la cuenta de WhatsApp Business autorizada."));
+            }
+
             // saas-v2 F3.3: the WABA must send its webhooks to this app, or inbound messages never arrive.
             if (!await SubscribeAsync(http, $"{graph}/{Uri.EscapeDataString(request.WabaId)}/subscribed_apps", userToken, cancellationToken))
             {
@@ -140,6 +147,24 @@ public sealed class MetaGraphOAuthClient(
 
     private static readonly Error SubscriptionFailed = Error.Failure(
         "Integration.SubscriptionFailed", "No pudimos suscribir la cuenta a los eventos de Meta. Probá de nuevo.");
+
+    /// <summary>GET {waba}/phone_numbers: true only when the requested number is listed under that WABA.</summary>
+    private static async Task<bool> PhoneNumberBelongsToWabaAsync(
+        HttpClient http, string graph, string wabaId, string phoneNumberId, string token, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"{graph}/{Uri.EscapeDataString(wabaId)}/phone_numbers?fields=id&limit=200");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return false;
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
+        return doc.RootElement.TryGetProperty("data", out JsonElement data)
+            && data.EnumerateArray().Any(n => n.TryGetProperty("id", out JsonElement id) && id.GetString() == phoneNumberId);
+    }
 
     /// <summary>saas-v2 F3.3: POST {waba}/subscribed_apps — the app receives the WABA's message webhooks.</summary>
     private static async Task<bool> SubscribeAsync(HttpClient http, string url, string token, CancellationToken ct)

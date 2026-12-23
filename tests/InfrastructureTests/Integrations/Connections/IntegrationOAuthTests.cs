@@ -92,7 +92,7 @@ public class IntegrationOAuthTests
     [Fact]
     public async Task WhatsApp_Exchange_BuildsTheCredentialJson_AndNeedsAPhoneNumber()
     {
-        var handler = new StubHandler(_ => Json("{\"access_token\":\"wa-token\"}"));
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/phone_numbers", StringComparison.Ordinal) ? Json("{\"data\":[{\"id\":\"pn-9\"}]}") : Json("{\"access_token\":\"wa-token\"}"));
         var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),
             Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
 
@@ -137,9 +137,25 @@ public class IntegrationOAuthTests
     }
 
     [Fact]
+    public async Task WhatsApp_Exchange_RejectsANumberThatIsNotInTheAuthorizedWaba()
+    {
+        // Auditoría S2: un número ajeno al WABA autorizado no se acepta, ni se suscribe.
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/phone_numbers", StringComparison.Ordinal)
+            ? Json("{\"data\":[{\"id\":\"otro-numero\"}]}")
+            : Json("{\"access_token\":\"wa-token\"}"));
+        var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),
+            Options.Create(new MetaOAuthOptions { AppId = "1", AppSecret = "s" }));
+
+        var result = await sut.ExchangeAsync(new IntegrationConnectRequest("code", PhoneNumberId: "pn-9", WabaId: "waba-1"), default);
+
+        result.Error.Code.Should().Be("Integration.PhoneNumberNotOwned");
+        handler.Bodies.Count.Should().Be(2, "token exchange and phone check only; no subscription for a number that is not ours");
+    }
+
+    [Fact]
     public async Task WhatsApp_Exchange_SubscribesTheWaba_ToMessageWebhooks()
     {
-        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/phone_numbers", StringComparison.Ordinal) ? Json("{\"data\":[{\"id\":\"pn-9\"}]}") : r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
             ? Json("{\"success\":true}")
             : Json("{\"access_token\":\"wa-token\"}"));
         var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),
@@ -149,13 +165,13 @@ public class IntegrationOAuthTests
 
         result.IsSuccess.Should().BeTrue();
         handler.Bodies.Should().Contain(b => b == string.Empty, "the subscription is a POST without a form body");
-        handler.Bodies.Count.Should().Be(2, "one token exchange and one subscription call");
+        handler.Bodies.Count.Should().Be(3, "token exchange, phone number check and subscription");
     }
 
     [Fact]
     public async Task WhatsApp_Exchange_FailsWhenTheWabaCannotBeSubscribed()
     {
-        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
+        var handler = new StubHandler(r => r.RequestUri!.AbsolutePath.EndsWith("/phone_numbers", StringComparison.Ordinal) ? Json("{\"data\":[{\"id\":\"pn-9\"}]}") : r.RequestUri!.AbsolutePath.EndsWith("/subscribed_apps", StringComparison.Ordinal)
             ? Json("{\"error\":{\"message\":\"denied\"}}", HttpStatusCode.Forbidden)
             : Json("{\"access_token\":\"wa-token\"}"));
         var sut = new MetaGraphOAuthClient(IntegrationProviders.WhatsApp, Factory(handler),

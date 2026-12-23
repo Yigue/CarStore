@@ -2,6 +2,8 @@ using Application.Abstractions.Data;
 using Application.Abstractions.Integrations;
 using Application.Integrations.Connections;
 using Domain.Integrations;
+using System.Text.Json;
+using Infrastructure.Integrations.WhatsApp;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Integrations.Connections;
@@ -15,8 +17,14 @@ public sealed class IntegrationConnectionStore(
     ICredentialProtector credentialProtector,
     TimeProvider clock) : IIntegrationConnectionStore
 {
-    public async Task ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken)
+    public async Task<bool> ConnectAsync(Guid dealerId, string provider, IntegrationTokens tokens, CancellationToken cancellationToken)
     {
+        if (provider == IntegrationProviders.WhatsApp && !string.IsNullOrWhiteSpace(tokens.Scopes)
+            && await IsWhatsAppNumberClaimedByAnotherDealerAsync(dealerId, tokens.Scopes, cancellationToken))
+        {
+            return false;
+        }
+
         string encrypted = credentialProtector.Protect(tokens.StoredSecret);
         DateTime now = clock.GetUtcNow().UtcDateTime;
 
@@ -34,6 +42,31 @@ public sealed class IntegrationConnectionStore(
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<bool> IsWhatsAppNumberClaimedByAnotherDealerAsync(Guid dealerId, string phoneNumberId, CancellationToken ct)
+    {
+        List<DealerIntegration> others = await context.DealerIntegrations
+            .IgnoreQueryFilters()
+            .Where(i => i.Provider == IntegrationProviders.WhatsApp && i.DealerId != dealerId && i.Status == IntegrationStatus.Connected)
+            .ToListAsync(ct);
+
+        foreach (DealerIntegration other in others)
+        {
+            if (other.EncryptedCredentials is null)
+            {
+                continue;
+            }
+
+            WhatsAppCredential? credential = JsonSerializer.Deserialize<WhatsAppCredential>(credentialProtector.Unprotect(other.EncryptedCredentials));
+            if (credential?.PhoneNumberId == phoneNumberId)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task<bool> DisconnectAsync(Guid dealerId, string provider, CancellationToken cancellationToken)

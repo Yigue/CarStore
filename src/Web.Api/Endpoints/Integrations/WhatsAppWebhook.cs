@@ -38,6 +38,28 @@ internal sealed class WhatsAppWebhook : IEndpoint
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
+        // Auditoría B5: Meta verifica la URL con un GET (hub.challenge) antes de entregar eventos. Sin esta ruta la
+        // suscripción del webhook falla. Solo responde si el token coincide con WhatsApp:VerifyToken (nunca vacío).
+        app.MapGet("integrations/whatsapp/webhook", (
+            [FromQuery(Name = "hub.mode")] string? mode,
+            [FromQuery(Name = "hub.verify_token")] string? verifyToken,
+            [FromQuery(Name = "hub.challenge")] string? challenge,
+            [FromServices] IConfiguration configuration) =>
+        {
+            string expected = configuration["WhatsApp:VerifyToken"] ?? string.Empty;
+            if (!string.Equals(mode, "subscribe", StringComparison.Ordinal)
+                || string.IsNullOrEmpty(expected)
+                || !string.Equals(verifyToken, expected, StringComparison.Ordinal))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            return Results.Text(challenge ?? string.Empty, "text/plain");
+        })
+        .AllowAnonymous()
+        .WithTags("integrations")
+        .WithName("WhatsAppWebhookVerify");
+
         app.MapPost("integrations/whatsapp/webhook", async (
             HttpContext httpContext,
             [FromServices] IConfiguration configuration,
