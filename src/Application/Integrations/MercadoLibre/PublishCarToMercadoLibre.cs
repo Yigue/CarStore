@@ -1,6 +1,8 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Storage;
 using Application.Abstractions.Tenancy;
+using Domain.Cars.Attributes;
 using Domain.Integrations;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -28,6 +30,7 @@ public static class MercadoLibreListingErrors
     public static readonly Error AlreadyPublished = Error.Conflict("MercadoLibre.AlreadyPublished", "Este auto ya está publicado en MercadoLibre.");
     public static readonly Error NoPhotos = Error.Validation("MercadoLibre.NoPhotos", "Subí al menos una foto del auto antes de publicarlo.");
     public static readonly Error PhotoNotPublic = Error.Validation("MercadoLibre.PhotoNotPublic", "Las fotos del auto deben tener una URL pública para publicarse.");
+    public static readonly Error CarNotAvailable = Error.Conflict("MercadoLibre.CarNotAvailable", "Un auto vendido, reservado o entregado no se puede publicar.");
     public static readonly Error CurrencyNotSupported = Error.Validation("MercadoLibre.CurrencyNotSupported", "MercadoLibre publica en pesos: cambiá el precio a ARS.");
 }
 
@@ -38,9 +41,13 @@ internal sealed class PublishCarToMercadoLibreCommandHandler(
     IApplicationDbContext context,
     IMercadoLibreListingGateway gateway,
     ICurrentTenantService tenant,
+    IStorageService storage,
     TimeProvider clock) : ICommandHandler<PublishCarToMercadoLibreCommand, string>
 {
     private const string Provider = "mercadolibre";
+
+    /// <summary>MercadoLibre descarga las fotos al crear el aviso; el enlace firmado solo debe vivir hasta entonces.</summary>
+    private static readonly TimeSpan PictureUrlTtl = TimeSpan.FromMinutes(30);
 
     public async Task<Result<string>> Handle(PublishCarToMercadoLibreCommand request, CancellationToken cancellationToken)
     {
@@ -59,6 +66,12 @@ internal sealed class PublishCarToMercadoLibreCommandHandler(
             return Result.Failure<string>(MercadoLibreListingErrors.CarNotFound);
         }
 
+        // Auditoría B6: un auto ya vendido, reservado o entregado no puede aparecer a la venta.
+        if (car.ServiceCar is StatusServiceCar.Vendido or StatusServiceCar.Reservado or StatusServiceCar.Entregado)
+        {
+            return Result.Failure<string>(MercadoLibreListingErrors.CarNotAvailable);
+        }
+
         bool alreadyPublished = await context.ExternalListings.AnyAsync(l =>
             l.CarId == car.Id && l.Provider == Provider && l.Status != ExternalListingStatus.Closed, cancellationToken);
         if (alreadyPublished)
@@ -71,7 +84,21 @@ internal sealed class PublishCarToMercadoLibreCommandHandler(
             return Result.Failure<string>(MercadoLibreListingErrors.CurrencyNotSupported);
         }
 
-        var photos = car.Images.OrderBy(i => i.DisplayOrder).Select(i => i.ImageUrl).ToList();
+        // Auditoría B2: las fotos subidas solo tienen ObjectKey; se les da un enlace temporal legible por MercadoLibre.
+        var photos = new List<string>();
+        foreach (var image in car.Images.OrderBy(i => i.DisplayOrder))
+        {
+            if (!string.IsNullOrWhiteSpace(image.ImageUrl))
+            {
+                photos.Add(image.ImageUrl);
+            }
+            else if (!string.IsNullOrWhiteSpace(image.ObjectKey))
+            {
+                Uri url = await storage.GetPresignedUrlAsync(image.ObjectKey, PictureUrlTtl, cancellationToken);
+                photos.Add(url.ToString());
+            }
+        }
+
         if (photos.Count == 0)
         {
             return Result.Failure<string>(MercadoLibreListingErrors.NoPhotos);
@@ -101,8 +128,19 @@ internal sealed class PublishCarToMercadoLibreCommandHandler(
             return Result.Failure<string>(created.Error);
         }
 
-        var listing = ExternalListing.Create(tenant.DealerId, car.Id, Provider, created.Value, clock.GetUtcNow().UtcDateTime);
-        context.ExternalListings.Add(listing);
+        DateTime now = clock.GetUtcNow().UtcDateTime;
+        // Auditoría B3: si el aviso anterior quedó cerrado, se reutiliza su fila (una por auto y proveedor).
+        ExternalListing? closed = await context.ExternalListings.FirstOrDefaultAsync(l =>
+            l.CarId == car.Id && l.Provider == Provider && l.Status == ExternalListingStatus.Closed, cancellationToken);
+        if (closed is not null)
+        {
+            closed.Relist(created.Value, now);
+        }
+        else
+        {
+            context.ExternalListings.Add(ExternalListing.Create(tenant.DealerId, car.Id, Provider, created.Value, now));
+        }
+
         await context.SaveChangesAsync(cancellationToken);
         return Result.Success(created.Value);
     }

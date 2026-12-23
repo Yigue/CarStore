@@ -65,6 +65,23 @@ public sealed class ExternalListing : Entity
         LastError = null;
     }
 
+    /// <summary>
+    /// Publishes a car again after its listing was closed (auditoría B3): reuses the row, because the table
+    /// allows one listing per car and provider. The new provider item replaces the closed one.
+    /// </summary>
+    public void Relist(string externalId, DateTime nowUtc)
+    {
+        if (string.IsNullOrWhiteSpace(externalId))
+        {
+            throw new DomainException("ExternalId is required");
+        }
+
+        ExternalId = externalId.Trim();
+        Status = ExternalListingStatus.Active;
+        LastSyncedAtUtc = nowUtc;
+        LastError = null;
+    }
+
     public void MarkSyncError(string error, DateTime nowUtc)
     {
         LastError = error.Length > 1000 ? error[..1000] : error;
