@@ -27,10 +27,17 @@ internal sealed class IntegrationConnections : IEndpoint
         .WithName("ListIntegrations")
         .Produces<IReadOnlyList<IntegrationStatusDto>>(StatusCodes.Status200OK);
 
-        app.MapGet("integrations/{provider}/connect", async (string provider, ISender sender, CancellationToken ct) =>
+        app.MapGet("integrations/{provider}/connect", async (string provider, HttpContext http, ISender sender, CancellationToken ct) =>
         {
-            Result<string> result = await sender.Send(new StartIntegrationConnectQuery(provider), ct);
-            return result.Match(url => Results.Ok(new { authorizationUrl = url }), CustomResults.Problem);
+            Result<IntegrationConnectStart> result = await sender.Send(new StartIntegrationConnectQuery(provider), ct);
+            if (result.IsFailure)
+            {
+                return CustomResults.Problem(result);
+            }
+
+            // Auditoría S3: el nonce queda en una cookie httpOnly del navegador que inicia la conexión.
+            http.Response.Cookies.Append(IntegrationBrowserBinding.CookieName, result.Value.BrowserNonce, BindingCookie(http, DateTimeOffset.UtcNow.AddMinutes(10)));
+            return Results.Ok(new { authorizationUrl = result.Value.AuthorizationUrl });
         })
         .RequireAuthorization("CanManageSettings")
         .WithTags("Integrations")
@@ -39,10 +46,13 @@ internal sealed class IntegrationConnections : IEndpoint
         .ProducesProblem(StatusCodes.Status400BadRequest);
 
         app.MapGet("integrations/{provider}/callback", async (
-            string provider, string? code, string? state, string? error, ISender sender, IConfiguration configuration, CancellationToken ct) =>
+            string provider, string? code, string? state, string? error, HttpContext http, ISender sender, IConfiguration configuration, CancellationToken ct) =>
         {
+            http.Request.Cookies.TryGetValue(IntegrationBrowserBinding.CookieName, out string? browserNonce);
             Result result = await sender.Send(new CompleteIntegrationCallbackCommand(
-                Provider: provider, Code: code, State: state, ProviderError: error), ct);
+                Provider: provider, Code: code, State: state, ProviderError: error, BrowserNonce: browserNonce), ct);
+            // El nonce es de un solo uso: se borra en cualquier resultado.
+            http.Response.Cookies.Delete(IntegrationBrowserBinding.CookieName, BindingCookie(http, null));
             string baseUrl = (configuration["Frontend:BaseUrl"] ?? "http://localhost:3000").TrimEnd('/');
             string outcome = result.IsSuccess ? "connected" : "error";
             return Results.Redirect($"{baseUrl}/dashboard/configuracion?tab=dealer&integration={Uri.EscapeDataString(provider)}&status={outcome}");
@@ -76,4 +86,14 @@ internal sealed class IntegrationConnections : IEndpoint
         .Produces(StatusCodes.Status204NoContent)
         .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    /// <summary>httpOnly + SameSite=Lax: el navegador envía la cookie en la navegación de vuelta desde el proveedor.</summary>
+    private static CookieOptions BindingCookie(HttpContext http, DateTimeOffset? expires) => new()
+    {
+        HttpOnly = true,
+        Secure = http.Request.IsHttps,
+        SameSite = SameSiteMode.Lax,
+        Path = "/api/v1/integrations",
+        Expires = expires,
+    };
 }

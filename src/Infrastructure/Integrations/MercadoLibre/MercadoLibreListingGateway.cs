@@ -50,4 +50,24 @@ public sealed class MercadoLibreListingGateway(
 
         return Result.Success($"MLA-SIM-{Interlocked.Increment(ref _sequence)}");
     }
+
+    public async Task<Result> UpdatePriceAsync(Guid dealerId, string externalId, decimal price, CancellationToken cancellationToken)
+    {
+        if (!oauth.Value.UseSimulator)
+        {
+            if (!providerSettings.IsEnabled("MercadoLibre"))
+            {
+                return Result.Failure(Error.Failure("MercadoLibre.Disabled", "La integración con MercadoLibre está deshabilitada en este entorno."));
+            }
+
+            return await live.UpdatePriceAsync(dealerId, externalId, price, cancellationToken);
+        }
+
+        if (environment.IsProduction())
+        {
+            throw new InvalidOperationException("Integrations:OAuth:UseSimulator must not be enabled in Production.");
+        }
+
+        return Result.Success();
+    }
 }

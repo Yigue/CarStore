@@ -65,6 +65,14 @@ public sealed class ExternalListing : Entity
         LastError = null;
     }
 
+    /// <summary>Auditoría B7: vuelve a activo un aviso pausado (por ejemplo, tras un cambio de precio ya subido a MercadoLibre).</summary>
+    public void Reactivate(DateTime nowUtc)
+    {
+        Status = ExternalListingStatus.Active;
+        LastSyncedAtUtc = nowUtc;
+        LastError = null;
+    }
+
     /// <summary>
     /// Publishes a car again after its listing was closed (auditoría B3): reuses the row, because the table
     /// allows one listing per car and provider. The new provider item replaces the closed one.

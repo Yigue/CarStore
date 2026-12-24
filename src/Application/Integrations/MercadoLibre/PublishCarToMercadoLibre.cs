@@ -21,6 +21,9 @@ public sealed record MercadoLibreItemDraft(
 public interface IMercadoLibreListingGateway
 {
     Task<Result<string>> CreateItemAsync(Guid dealerId, MercadoLibreItemDraft draft, CancellationToken cancellationToken);
+
+    /// <summary>Changes the price of an existing item (used when a paused listing is reactivated).</summary>
+    Task<Result> UpdatePriceAsync(Guid dealerId, string externalId, decimal price, CancellationToken cancellationToken);
 }
 
 public static class MercadoLibreListingErrors
@@ -30,6 +33,7 @@ public static class MercadoLibreListingErrors
     public static readonly Error AlreadyPublished = Error.Conflict("MercadoLibre.AlreadyPublished", "Este auto ya está publicado en MercadoLibre.");
     public static readonly Error NoPhotos = Error.Validation("MercadoLibre.NoPhotos", "Subí al menos una foto del auto antes de publicarlo.");
     public static readonly Error PhotoNotPublic = Error.Validation("MercadoLibre.PhotoNotPublic", "Las fotos del auto deben tener una URL pública para publicarse.");
+    public static readonly Error NoPausedListing = Error.NotFound("MercadoLibre.NoPausedListing", "Este auto no tiene una publicación pausada para reactivar.");
     public static readonly Error CarNotAvailable = Error.Conflict("MercadoLibre.CarNotAvailable", "Un auto vendido, reservado o entregado no se puede publicar.");
     public static readonly Error CurrencyNotSupported = Error.Validation("MercadoLibre.CurrencyNotSupported", "MercadoLibre publica en pesos: cambiá el precio a ARS.");
 }
