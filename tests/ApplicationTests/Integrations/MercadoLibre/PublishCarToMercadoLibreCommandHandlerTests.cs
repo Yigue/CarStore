@@ -223,6 +223,7 @@ public sealed class PublishCarToMercadoLibreCommandHandlerTests
         var result = await Handler(db, gateway, new Tenant(_dealerId)).Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
 
         result.Error.Code.Should().Be("MercadoLibre.PublishFailed");
+        // Un alta que el proveedor rechaza no deja ningún aviso: la reserva se borra.
         (await db.ExternalListings.CountAsync()).Should().Be(0);
     }
 
@@ -289,5 +290,59 @@ public sealed class PublishCarToMercadoLibreCommandHandlerTests
         listing.ExternalId.Should().Be("MLA-NEW");
         listing.Status.Should().Be(ExternalListingStatus.Active);
         listing.LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Reservation_IsCommittedBeforeTheProviderIsCalled()
+    {
+        // Auditoría B3: la fila en "publishing" existe antes de la llamada al proveedor, así que un segundo pedido ve el auto reservado.
+        await using var db = CreateContext(_dealerId);
+        Car car = NewCar(_dealerId);
+        AddImage(car, "https://cdn.example.com/1.jpg");
+        db.Cars.Add(car);
+        await db.SaveChangesAsync();
+        var seenDuringCall = new List<ExternalListingStatus>();
+        var gateway = new ObservingGateway(() => seenDuringCall.Add(db.ExternalListings.Select(l => l.Status).Single()));
+
+        var result = await new PublishCarToMercadoLibreCommandHandler(db, gateway, new Tenant(_dealerId), new FakeStorage(), TimeProvider.System)
+            .Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
+
+        result.IsSuccess.Should().BeTrue();
+        seenDuringCall.Should().Equal(ExternalListingStatus.Publishing);
+        (await db.ExternalListings.SingleAsync()).Status.Should().Be(ExternalListingStatus.Active);
+    }
+
+    private sealed class ObservingGateway(Action onCall) : IMercadoLibreListingGateway
+    {
+        public Task<Result<string>> CreateItemAsync(Guid dealerId, MercadoLibreItemDraft draft, CancellationToken cancellationToken)
+        {
+            onCall();
+            return Task.FromResult(SharedKernel.Result.Success("MLA-OBS"));
+        }
+
+        public Task<Result> UpdatePriceAsync(Guid dealerId, string externalId, decimal price, CancellationToken cancellationToken) =>
+            Task.FromResult(SharedKernel.Result.Success());
+    }
+
+    [Fact]
+    public async Task RepublishRejectedByProvider_LeavesTheListingClosed_WithTheError()
+    {
+        // Auditoría B3: si la republicación falla, el aviso anterior queda cerrado y con el motivo, y puede reintentarse.
+        await using var db = CreateContext(_dealerId);
+        Car car = NewCar(_dealerId);
+        AddImage(car, "https://cdn.example.com/1.jpg");
+        db.Cars.Add(car);
+        ExternalListing old = ExternalListing.Create(_dealerId, car.Id, "mercadolibre", "MLA-OLD", DateTime.UtcNow);
+        old.MarkClosed(DateTime.UtcNow);
+        db.ExternalListings.Add(old);
+        await db.SaveChangesAsync();
+        var gateway = new FakeGateway { Result = Result.Failure<string>(Error.Failure("MercadoLibre.PublishFailed", "boom")) };
+
+        var result = await Handler(db, gateway, new Tenant(_dealerId)).Handle(new PublishCarToMercadoLibreCommand(car.Id), default);
+
+        result.IsFailure.Should().BeTrue();
+        ExternalListing row = await db.ExternalListings.SingleAsync();
+        row.Status.Should().Be(ExternalListingStatus.Closed);
+        row.LastError.Should().Contain("boom");
     }
 }

@@ -6,7 +6,9 @@ public enum ExternalListingStatus
 {
     Active = 0,
     Paused = 1,
-    Closed = 2
+    Closed = 2,
+    // Auditoría B3: reserva mientras se llama al proveedor. Evita dos avisos del mismo auto si llegan dos pedidos a la vez.
+    Publishing = 3
 }
 
 /// <summary>
@@ -61,6 +63,30 @@ public sealed class ExternalListing : Entity
     public void MarkClosed(DateTime nowUtc)
     {
         Status = ExternalListingStatus.Closed;
+        LastSyncedAtUtc = nowUtc;
+        LastError = null;
+    }
+
+    /// <summary>Reserva la fila antes de llamar al proveedor. El identificador provisorio es único y no se publica.</summary>
+    public static ExternalListing Reserve(Guid dealerId, Guid carId, string provider, DateTime nowUtc)
+    {
+        var listing = new ExternalListing
+        {
+            Id = Guid.NewGuid(),
+            CarId = carId,
+            Provider = DealerIntegration.NormalizeProvider(provider),
+            ExternalId = $"reserved-{Guid.NewGuid():N}",
+            Status = ExternalListingStatus.Publishing,
+            LastSyncedAtUtc = nowUtc,
+        };
+        listing.SetDealer(dealerId);
+        return listing;
+    }
+
+    /// <summary>Marca una fila cerrada como reservada otra vez (republicación).</summary>
+    public void MarkPublishing(DateTime nowUtc)
+    {
+        Status = ExternalListingStatus.Publishing;
         LastSyncedAtUtc = nowUtc;
         LastError = null;
     }

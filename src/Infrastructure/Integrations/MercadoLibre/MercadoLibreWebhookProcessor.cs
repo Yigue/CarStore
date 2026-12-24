@@ -99,6 +99,16 @@ public sealed class MercadoLibreWebhookProcessor(
             return Result.Failure(pulled.Error);
         }
 
+        // Auditoría M3: la notificación debe venir del vendedor del ítem según MercadoLibre. Si no, es falsa
+        // (el ítem es público, así que alguien podría copiar su id y mandar notificaciones a nombre de otro).
+        if (pulled.Value.SellerId != notification.UserId)
+        {
+            logger.LogWarning(
+                "MercadoLibre webhook user_id does not match the item seller for item {ItemId} (dealer {DealerId}); ignored.",
+                itemId, listing.DealerId);
+            return Result.Failure(Error.Failure("MercadoLibre.SellerMismatch", "La notificación no corresponde al vendedor del ítem."));
+        }
+
         return notification.Topic switch
         {
             QuestionsTopic => await HandleQuestionAsync(listing, cancellationToken),
