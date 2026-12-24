@@ -25,6 +25,20 @@ internal sealed class MercadoLibreListings : IEndpoint
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+        // Auditoría B7: reactiva el aviso pausado con el precio actual del auto.
+        app.MapPost("cars/{id:guid}/mercadolibre/reactivate", async (Guid id, ISender sender, CancellationToken ct) =>
+        {
+            Result result = await sender.Send(new ReactivateMercadoLibreListingCommand(id), ct);
+            return result.IsSuccess ? Results.NoContent() : CustomResults.Problem(result);
+        })
+        .HasPermission(Permissions.CarsUpdate)
+        .WithTags("Cars")
+        .WithName("ReactivateMercadoLibreListing")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
         app.MapGet("cars/{id:guid}/external-listings", async (Guid id, ISender sender, CancellationToken ct) =>
         {
             Result<IReadOnlyList<CarExternalListingDto>> result = await sender.Send(new ListCarExternalListingsQuery(id), ct);

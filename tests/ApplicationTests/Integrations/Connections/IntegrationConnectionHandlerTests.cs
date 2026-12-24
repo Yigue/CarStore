@@ -29,23 +29,28 @@ public class IntegrationConnectionHandlerTests
     {
         private readonly Dictionary<string, (Guid Dealer, string Provider)> _issued = new();
 
-        public string Issue(Guid dealerId, string provider)
+        private readonly Dictionary<string, string> _nonces = new();
+
+        public string Issue(Guid dealerId, string provider, string browserNonce)
         {
             string token = Guid.NewGuid().ToString("N");
             _issued[token] = (dealerId, provider);
+            _nonces[token] = browserNonce;
             return token;
         }
 
-        public bool TryRead(string state, out Guid dealerId, out string provider)
+        public bool TryRead(string state, out Guid dealerId, out string provider, out string browserNonce)
         {
             if (_issued.TryGetValue(state, out var v))
             {
                 (dealerId, provider) = v;
+                browserNonce = _nonces[state];
                 return true;
             }
 
             dealerId = Guid.Empty;
             provider = string.Empty;
+            browserNonce = string.Empty;
             return false;
         }
     }
@@ -87,8 +92,10 @@ public class IntegrationConnectionHandlerTests
         var result = await sut.Handle(new StartIntegrationConnectQuery(IntegrationProviders.MercadoLibre), default);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().StartWith("https://consent?state=");
-        state.TryRead(result.Value.Split("state=")[1], out var issuedDealer, out var provider).Should().BeTrue();
+        result.Value.AuthorizationUrl.Should().StartWith("https://consent?state=");
+        result.Value.BrowserNonce.Should().NotBeNullOrEmpty();
+        state.TryRead(result.Value.AuthorizationUrl.Split("state=")[1], out var issuedDealer, out var provider, out var issuedNonce).Should().BeTrue();
+        issuedNonce.Should().Be(result.Value.BrowserNonce);
         issuedDealer.Should().Be(dealer);
         provider.Should().Be(IntegrationProviders.MercadoLibre);
     }
@@ -121,14 +128,33 @@ public class IntegrationConnectionHandlerTests
     {
         var dealer = Guid.NewGuid();
         var state = new FakeState();
-        var token = state.Issue(dealer, IntegrationProviders.MercadoLibre);
+        var token = state.Issue(dealer, IntegrationProviders.MercadoLibre, "nonce-1");
         var store = new FakeStore();
         var sut = new CompleteIntegrationCallbackCommandHandler(new FakeClients(new FakeClient("mercadolibre")), state, store);
 
-        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "code-1", token, null), default);
+        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "code-1", token, null, "nonce-1"), default);
 
         result.IsSuccess.Should().BeTrue();
         store.Connected.Should().ContainSingle().Which.Should().Be((dealer, "mercadolibre", "secret-code-1"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("nonce-de-otro-navegador")]
+    public async Task Callback_WithoutTheBrowsersNonce_DoesNotConnect(string? cookieNonce)
+    {
+        // Auditoría S3: un enlace de callback que no llega desde el navegador que inició la conexión no conecta nada.
+        var dealer = Guid.NewGuid();
+        var state = new FakeState();
+        var token = state.Issue(dealer, IntegrationProviders.MercadoLibre, "nonce-1");
+        var store = new FakeStore();
+        var sut = new CompleteIntegrationCallbackCommandHandler(new FakeClients(new FakeClient("mercadolibre")), state, store);
+
+        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "code-1", token, null, cookieNonce), default);
+
+        result.Error.Should().Be(IntegrationConnectionErrors.InvalidState);
+        store.Connected.Should().BeEmpty();
     }
 
     [Theory]
@@ -139,12 +165,12 @@ public class IntegrationConnectionHandlerTests
     {
         var state = new FakeState();
         string token = scenario == "other-provider"
-            ? state.Issue(Guid.NewGuid(), IntegrationProviders.Meta)
+            ? state.Issue(Guid.NewGuid(), IntegrationProviders.Meta, "nonce-1")
             : scenario == "tampered" ? "forged" : string.Empty;
         var store = new FakeStore();
         var sut = new CompleteIntegrationCallbackCommandHandler(new FakeClients(new FakeClient("mercadolibre")), state, store);
 
-        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "code", token, null), default);
+        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "code", token, null, "nonce-1"), default);
 
         result.Error.Should().Be(IntegrationConnectionErrors.InvalidState);
         store.Connected.Should().BeEmpty();
@@ -157,7 +183,7 @@ public class IntegrationConnectionHandlerTests
         var store = new FakeStore();
         var sut = new CompleteIntegrationCallbackCommandHandler(new FakeClients(new FakeClient("mercadolibre")), state, store);
 
-        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", null, "any", "access_denied"), default);
+        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", null, "any", "access_denied", "nonce-1"), default);
 
         result.Error.Should().Be(IntegrationConnectionErrors.Denied);
         store.Connected.Should().BeEmpty();
@@ -168,12 +194,12 @@ public class IntegrationConnectionHandlerTests
     {
         var dealer = Guid.NewGuid();
         var state = new FakeState();
-        var token = state.Issue(dealer, IntegrationProviders.MercadoLibre);
+        var token = state.Issue(dealer, IntegrationProviders.MercadoLibre, "nonce-1");
         var rejected = new FakeClient("mercadolibre", result: Result.Failure<IntegrationTokens>(Error.Failure("Integration.ProviderRejected", "no")));
         var store = new FakeStore();
         var sut = new CompleteIntegrationCallbackCommandHandler(new FakeClients(rejected), state, store);
 
-        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "bad", token, null), default);
+        var result = await sut.Handle(new CompleteIntegrationCallbackCommand("mercadolibre", "bad", token, null, "nonce-1"), default);
 
         result.Error.Code.Should().Be("Integration.ProviderRejected");
         store.Connected.Should().BeEmpty();

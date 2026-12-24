@@ -8,35 +8,36 @@ using SharedKernel;
 namespace Application.Integrations.Connections;
 
 /// <summary>saas-v2 F3.2–F3.4: the consent URL the dealer is sent to (redirect providers only).</summary>
-public sealed record StartIntegrationConnectQuery(string Provider) : IQuery<string>;
+public sealed record StartIntegrationConnectQuery(string Provider) : IQuery<IntegrationConnectStart>;
 
 internal sealed class StartIntegrationConnectQueryHandler(
     IIntegrationOAuthClientResolver clients,
     IIntegrationOAuthState state,
-    ICurrentTenantService tenant) : IQueryHandler<StartIntegrationConnectQuery, string>
+    ICurrentTenantService tenant) : IQueryHandler<StartIntegrationConnectQuery, IntegrationConnectStart>
 {
-    public Task<Result<string>> Handle(StartIntegrationConnectQuery request, CancellationToken cancellationToken)
+    public Task<Result<IntegrationConnectStart>> Handle(StartIntegrationConnectQuery request, CancellationToken cancellationToken)
     {
         if (!tenant.HasTenant)
         {
-            return Task.FromResult(Result.Failure<string>(IntegrationConnectionErrors.NoTenant));
+            return Task.FromResult(Result.Failure<IntegrationConnectStart>(IntegrationConnectionErrors.NoTenant));
         }
 
         if (!IntegrationProviders.IsSupported(request.Provider))
         {
-            return Task.FromResult(Result.Failure<string>(IntegrationConnectionErrors.UnsupportedProvider));
+            return Task.FromResult(Result.Failure<IntegrationConnectStart>(IntegrationConnectionErrors.UnsupportedProvider));
         }
 
         IIntegrationOAuthClient? client = clients.For(request.Provider);
         if (client is null || !client.IsConfigured)
         {
-            return Task.FromResult(Result.Failure<string>(IntegrationConnectionErrors.NotConfigured));
+            return Task.FromResult(Result.Failure<IntegrationConnectStart>(IntegrationConnectionErrors.NotConfigured));
         }
 
-        string? url = client.BuildAuthorizationUrl(state.Issue(tenant.DealerId, request.Provider));
+        string nonce = IntegrationBrowserBinding.NewNonce();
+        string? url = client.BuildAuthorizationUrl(state.Issue(tenant.DealerId, request.Provider, nonce));
         return Task.FromResult(url is null
-            ? Result.Failure<string>(IntegrationConnectionErrors.RedirectFlowOnly)
-            : Result.Success(url));
+            ? Result.Failure<IntegrationConnectStart>(IntegrationConnectionErrors.RedirectFlowOnly)
+            : Result.Success(new IntegrationConnectStart(url, nonce)));
     }
 }
 
@@ -94,7 +95,7 @@ internal sealed class CompleteIntegrationConnectCommandHandler(
 }
 
 /// <summary>saas-v2 F3.2: the anonymous redirect back from the provider. The dealer comes from the signed state.</summary>
-public sealed record CompleteIntegrationCallbackCommand(string Provider, string? Code, string? State, string? ProviderError) : ICommand;
+public sealed record CompleteIntegrationCallbackCommand(string Provider, string? Code, string? State, string? ProviderError, string? BrowserNonce) : ICommand;
 
 internal sealed class CompleteIntegrationCallbackCommandHandler(
     IIntegrationOAuthClientResolver clients,
@@ -108,8 +109,14 @@ internal sealed class CompleteIntegrationCallbackCommandHandler(
             return Result.Failure(IntegrationConnectionErrors.Denied);
         }
 
-        if (string.IsNullOrEmpty(request.State) || !oauthState.TryRead(request.State, out Guid dealerId, out string statedProvider)
+        if (string.IsNullOrEmpty(request.State) || !oauthState.TryRead(request.State, out Guid dealerId, out string statedProvider, out string stateNonce)
             || !string.Equals(statedProvider, request.Provider, StringComparison.Ordinal))
+        {
+            return Result.Failure(IntegrationConnectionErrors.InvalidState);
+        }
+
+        // Auditoría S3: el callback debe llegar desde el navegador que inició la conexión.
+        if (!IntegrationBrowserBinding.Matches(request.BrowserNonce, stateNonce))
         {
             return Result.Failure(IntegrationConnectionErrors.InvalidState);
         }

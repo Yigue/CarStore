@@ -44,18 +44,19 @@ public class IntegrationOAuthTests
         var dealer = Guid.NewGuid();
         var sut = new IntegrationOAuthState(provider, Options.Create(new IntegrationOAuthOptions { StateLifetimeMinutes = 10 }));
 
-        string state = sut.Issue(dealer, IntegrationProviders.MercadoLibre);
-        sut.TryRead(state, out var readDealer, out var readProvider).Should().BeTrue();
+        string state = sut.Issue(dealer, IntegrationProviders.MercadoLibre, "nonce-abc");
+        sut.TryRead(state, out var readDealer, out var readProvider, out var readNonce).Should().BeTrue();
         readDealer.Should().Be(dealer);
         readProvider.Should().Be(IntegrationProviders.MercadoLibre);
+        readNonce.Should().Be("nonce-abc", "the browser nonce travels inside the signed state (auditoría S3)");
 
-        sut.TryRead(state[..^2] + "xx", out _, out _).Should().BeFalse("tampered state must fail");
+        sut.TryRead(state[..^2] + "xx", out _, out _, out _).Should().BeFalse("tampered state must fail");
         new IntegrationOAuthState(new EphemeralDataProtectionProvider(), Options.Create(new IntegrationOAuthOptions()))
-            .TryRead(state, out _, out _).Should().BeFalse("a state from another key ring must fail");
-        sut.TryRead("not-a-state", out _, out _).Should().BeFalse();
+            .TryRead(state, out _, out _, out _).Should().BeFalse("a state from another key ring must fail");
+        sut.TryRead("not-a-state", out _, out _, out _).Should().BeFalse();
 
-        string fresh = sut.Issue(dealer, IntegrationProviders.Meta);
-        sut.TryRead(fresh, out _, out _).Should().BeTrue("still within its lifetime");
+        string fresh = sut.Issue(dealer, IntegrationProviders.Meta, "nonce-xyz");
+        sut.TryRead(fresh, out _, out _, out _).Should().BeTrue("still within its lifetime");
     }
 
     [Fact]

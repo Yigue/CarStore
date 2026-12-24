@@ -51,6 +51,17 @@ public sealed class PublishCarToMercadoLibreCommandHandlerTests
             LastDraft = draft;
             return Task.FromResult(Result);
         }
+
+        public Result PriceUpdate { get; init; } = SharedKernel.Result.Success();
+        public int PriceUpdates { get; private set; }
+        public decimal? LastPrice { get; private set; }
+
+        public Task<Result> UpdatePriceAsync(Guid dealerId, string externalId, decimal price, CancellationToken cancellationToken)
+        {
+            PriceUpdates++;
+            LastPrice = price;
+            return Task.FromResult(PriceUpdate);
+        }
     }
 
     private sealed class Tenant(Guid dealerId, bool hasTenant = true) : ICurrentTenantService

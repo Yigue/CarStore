@@ -104,9 +104,12 @@ public sealed class MercadoLibreClient(
 
         if (!response.IsSuccessStatusCode)
         {
+            // Auditoría M2: el cuerpo del proveedor se registra en el log, no en la ficha del auto (LastError).
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
-            listing?.MarkSyncError($"MercadoLibre API returned {(int)response.StatusCode}: {body}", now);
-            return IntegrationResult.Failure($"MercadoLibre API returned {(int)response.StatusCode}: {body}");
+            logger.LogWarning("MercadoLibre rejected the item sync with {Status}: {Body}", (int)response.StatusCode, body);
+            string summary = $"MercadoLibre API returned {(int)response.StatusCode}";
+            listing?.MarkSyncError(summary, now);
+            return IntegrationResult.Failure(summary);
         }
 
         if (listing is not null)
@@ -154,8 +157,9 @@ public sealed class MercadoLibreClient(
         if (!response.IsSuccessStatusCode)
         {
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            logger.LogWarning("MercadoLibre item fetch failed with {Status}: {Body}", (int)response.StatusCode, body);
             return Result.Failure<MercadoLibreItemSnapshot>(
-                Error.Failure("MercadoLibre.FetchFailed", $"MercadoLibre API returned {(int)response.StatusCode}: {body}"));
+                Error.Failure("MercadoLibre.FetchFailed", $"MercadoLibre API returned {(int)response.StatusCode}"));
         }
 
         string json = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -233,6 +237,44 @@ public sealed class MercadoLibreClient(
         return Result.Success(id);
     }
 
+    /// <summary>PUT items/{id} con el precio nuevo (auditoría B7).</summary>
+    public async Task<Result> UpdatePriceAsync(Guid dealerId, string externalId, decimal price, CancellationToken cancellationToken)
+    {
+        MercadoLibreOptions o = options.Value;
+        DealerIntegration? integration = await ResolveConnectedIntegrationAsync(dealerId, cancellationToken);
+        if (integration is null)
+        {
+            return Result.Failure(Error.Failure("MercadoLibre.NotConnected", "Conectá MercadoLibre desde Configuración → Integraciones."));
+        }
+
+        string accessToken;
+        try
+        {
+            accessToken = await GetAccessTokenAsync(integration, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "MercadoLibre OAuth token refresh failed for dealer {DealerId}", dealerId);
+            return Result.Failure(Error.Failure("MercadoLibre.OAuthFailed", "No pudimos renovar la conexión con MercadoLibre. Reconectala."));
+        }
+
+        HttpClient httpClient = httpClientFactory.CreateClient(HttpClientName);
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{o.ApiBaseUrl}/items/{Uri.EscapeDataString(externalId)}")
+        {
+            Content = JsonContent.Create(new { price }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            logger.LogWarning("MercadoLibre rejected the price update of {ExternalId}: HTTP {Status}", externalId, (int)response.StatusCode);
+            return Result.Failure(Error.Failure("MercadoLibre.PriceUpdateFailed", $"MercadoLibre rechazó el cambio de precio (HTTP {(int)response.StatusCode})."));
+        }
+
+        return Result.Success();
+    }
+
     private async Task<DealerIntegration?> ResolveConnectedIntegrationAsync(Guid dealerId, CancellationToken cancellationToken) =>
         await dbContext.DealerIntegrations
             .IgnoreQueryFilters()
@@ -272,7 +314,8 @@ public sealed class MercadoLibreClient(
         if (!response.IsSuccessStatusCode)
         {
             string body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new InvalidOperationException($"MercadoLibre token endpoint returned {(int)response.StatusCode}: {body}");
+            logger.LogWarning("MercadoLibre token endpoint returned {Status}: {Body}", (int)response.StatusCode, body);
+            throw new InvalidOperationException($"MercadoLibre token endpoint returned {(int)response.StatusCode}");
         }
 
         string json = await response.Content.ReadAsStringAsync(cancellationToken);

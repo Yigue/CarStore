@@ -54,10 +54,31 @@ public interface IIntegrationOAuthClientResolver
 /// </summary>
 public interface IIntegrationOAuthState
 {
-    string Issue(Guid dealerId, string provider);
+    /// <summary>The state carries the browser nonce so the callback can prove it came from the same browser (auditoría S3).</summary>
+    string Issue(Guid dealerId, string provider, string browserNonce);
 
-    bool TryRead(string state, out Guid dealerId, out string provider);
+    bool TryRead(string state, out Guid dealerId, out string provider, out string browserNonce);
 }
+
+/// <summary>
+/// Ata el inicio de la conexión al navegador que la pidió (auditoría S3). El inicio guarda un nonce en una cookie
+/// httpOnly y también en el <c>state</c> firmado; el callback solo completa si la cookie y el <c>state</c> coinciden.
+/// Un enlace de callback armado en otro navegador (phishing de consentimiento) no conecta nada.
+/// </summary>
+public static class IntegrationBrowserBinding
+{
+    public const string CookieName = "carstore-oauth-nonce";
+
+    public static string NewNonce() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+
+    public static bool Matches(string? cookieNonce, string stateNonce) =>
+        !string.IsNullOrEmpty(cookieNonce)
+        && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(cookieNonce), System.Text.Encoding.UTF8.GetBytes(stateNonce));
+}
+
+/// <summary>Resultado del inicio: la URL del proveedor y el nonce que el endpoint guarda en la cookie.</summary>
+public sealed record IntegrationConnectStart(string AuthorizationUrl, string BrowserNonce);
 
 /// <summary>Persists a connection. Implemented in Infrastructure because the callback has no tenant to filter by.</summary>
 public interface IIntegrationConnectionStore

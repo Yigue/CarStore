@@ -74,9 +74,14 @@ public class MercadoLibrePublishFlowTests
 
     private static async Task ConnectMercadoLibreAsync(HttpClient api, HttpClient noRedirect)
     {
-        var connect = await api.GetFromJsonAsync<Dictionary<string, string>>("/api/v1/integrations/mercadolibre/connect");
+        HttpResponseMessage connectResponse = await api.GetAsync("/api/v1/integrations/mercadolibre/connect");
+        var connect = await connectResponse.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         string state = Uri.UnescapeDataString(connect!["authorizationUrl"].Split("state=")[1]);
-        var callback = await noRedirect.GetAsync($"/api/v1/integrations/mercadolibre/callback?code=ok-publish&state={Uri.EscapeDataString(state)}");
+        // Auditoría S3: el callback vuelve desde el mismo navegador, así que lleva la cookie del inicio.
+        string cookie = connectResponse.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        var callbackRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/integrations/mercadolibre/callback?code=ok-publish&state={Uri.EscapeDataString(state)}");
+        callbackRequest.Headers.Add("Cookie", cookie);
+        var callback = await noRedirect.SendAsync(callbackRequest);
         callback.Headers.Location!.ToString().Should().Contain("status=connected");
     }
 
