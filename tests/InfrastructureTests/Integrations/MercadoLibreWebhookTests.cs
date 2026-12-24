@@ -100,7 +100,7 @@ public sealed class MercadoLibreWebhookTests : IDisposable
             return new HttpResponseMessage(itemResponseStatus)
             {
                 Content = new StringContent(itemResponseStatus == HttpStatusCode.OK
-                    ? JsonSerializer.Serialize(new { id = ExternalItemId, status = "active" })
+                    ? JsonSerializer.Serialize(new { id = ExternalItemId, status = "active", seller_id = 123L })
                     : "{}")
             };
         });
@@ -240,6 +240,20 @@ public sealed class MercadoLibreWebhookTests : IDisposable
             new MercadoLibreNotification("questions", "/questions/UNKNOWN-ITEM", UserId: 999), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
+        (await _db.Leads.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NotificationFromAnotherSeller_IsIgnored_AndNeverCreatesLead()
+    {
+        // Auditoría M3: el user_id de la notificación debe ser el vendedor del ítem que devuelve MercadoLibre.
+        await SeedCarAsync(StatusServiceCar.Disponible);
+        MercadoLibreWebhookProcessor processor = CreateProcessor();
+
+        Result result = await processor.ProcessAsync(
+            new MercadoLibreNotification("questions", $"/questions/{ExternalItemId}", UserId: 999), CancellationToken.None);
+
+        result.Error.Code.Should().Be("MercadoLibre.SellerMismatch");
         (await _db.Leads.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
 

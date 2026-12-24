@@ -13,7 +13,7 @@ using SharedKernel;
 namespace Infrastructure.Integrations.MercadoLibre;
 
 /// <summary>Resolved snapshot of a MercadoLibre item, pulled live from the API — never trusted from a webhook body.</summary>
-public sealed record MercadoLibreItemSnapshot(string Id, string Status);
+public sealed record MercadoLibreItemSnapshot(string Id, string Status, long? SellerId);
 
 /// <summary>
 /// sfc C1.2 / ADR C25: push connector for MercadoLibre. <see cref="ExecuteAsync"/> is the
@@ -169,7 +169,10 @@ public sealed class MercadoLibreClient(
         string id = root.TryGetProperty("id", out JsonElement idElement) ? idElement.GetString() ?? itemId : itemId;
         string status = root.TryGetProperty("status", out JsonElement statusElement) ? statusElement.GetString() ?? string.Empty : string.Empty;
 
-        return Result.Success(new MercadoLibreItemSnapshot(id, status));
+        // Auditoría M3: el vendedor real del ítem, dato que MercadoLibre devuelve y el webhook no puede falsificar.
+        long? sellerId = root.TryGetProperty("seller_id", out JsonElement sellerElement) && sellerElement.TryGetInt64(out long seller) ? seller : null;
+
+        return Result.Success(new MercadoLibreItemSnapshot(id, status, sellerId));
     }
 
     /// <summary>saas-v2 F3.6: POST /items with the dealer's token. Returns the new item id.</summary>

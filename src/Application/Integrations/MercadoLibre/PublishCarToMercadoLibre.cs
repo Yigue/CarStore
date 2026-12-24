@@ -126,25 +126,57 @@ internal sealed class PublishCarToMercadoLibreCommandHandler(
                 ["KILOMETERS"] = $"{car.Kilometraje} km",
             });
 
-        Result<string> created = await gateway.CreateItemAsync(tenant.DealerId, draft, cancellationToken);
-        if (created.IsFailure)
-        {
-            return Result.Failure<string>(created.Error);
-        }
-
+        // Auditoría B3: se reserva la fila antes de llamar a MercadoLibre. Si dos pedidos llegan a la vez,
+        // el índice único (dealer, proveedor, auto) o el estado "publishing" hace que el segundo falle sin publicar.
         DateTime now = clock.GetUtcNow().UtcDateTime;
-        // Auditoría B3: si el aviso anterior quedó cerrado, se reutiliza su fila (una por auto y proveedor).
-        ExternalListing? closed = await context.ExternalListings.FirstOrDefaultAsync(l =>
-            l.CarId == car.Id && l.Provider == Provider && l.Status == ExternalListingStatus.Closed, cancellationToken);
-        if (closed is not null)
+        ExternalListing? previous = await context.ExternalListings.FirstOrDefaultAsync(l =>
+            l.CarId == car.Id && l.Provider == Provider, cancellationToken);
+        ExternalListing reservation;
+        bool isNewReservation = previous is null;
+        if (previous is null)
         {
-            closed.Relist(created.Value, now);
+            reservation = ExternalListing.Reserve(tenant.DealerId, car.Id, Provider, now);
+            context.ExternalListings.Add(reservation);
+        }
+        else if (previous.Status == ExternalListingStatus.Closed)
+        {
+            previous.MarkPublishing(now);
+            reservation = previous;
         }
         else
         {
-            context.ExternalListings.Add(ExternalListing.Create(tenant.DealerId, car.Id, Provider, created.Value, now));
+            return Result.Failure<string>(MercadoLibreListingErrors.AlreadyPublished);
         }
 
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is DbUpdateException)
+        {
+            // Perdió la carrera contra otro pedido que reservó el mismo auto.
+            return Result.Failure<string>(MercadoLibreListingErrors.AlreadyPublished);
+        }
+
+        Result<string> created = await gateway.CreateItemAsync(tenant.DealerId, draft, cancellationToken);
+        if (created.IsFailure)
+        {
+            // Un alta que el proveedor rechazó no deja aviso: se borra la reserva. Una republicación vuelve a cerrada.
+            if (isNewReservation)
+            {
+                context.ExternalListings.Remove(reservation);
+            }
+            else
+            {
+                reservation.MarkClosed(clock.GetUtcNow().UtcDateTime);
+                reservation.MarkSyncError(created.Error.Description, clock.GetUtcNow().UtcDateTime);
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            return Result.Failure<string>(created.Error);
+        }
+
+        reservation.Relist(created.Value, clock.GetUtcNow().UtcDateTime);
         await context.SaveChangesAsync(cancellationToken);
         return Result.Success(created.Value);
     }
